@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#10120f" />
+    <meta
+      name="description"
+      content="스크림을 위한 피어리스 밴픽 보드. 챔피언을 고르고 세트 기록을 관리하세요."
+    />
+    <title>스크림 랩 — 피어리스 밴픽</title>
+    <link rel="preconnect" href="https://ddragon.leagueoflegends.com" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <script src="./data/lckc-2026.js" defer></script>
+    <script src="./data/oe-2026-champions.js" defer></script>
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="스크림 랩 홈">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none">
+              <path d="M7 25 15.8 7l4.3 8.5L25 7l-4.1 18L16.3 16 11 25H7Z" fill="currentColor" />
+            </svg>
+          </span>
+          <span class="brand-name">scrim<span>lab</span></span>
+          <span class="brand-divider"></span>
+          <span class="brand-context">DRAFT ROOM</span>
+        </a>
+        <nav class="main-nav" aria-label="주 메뉴">
+          <button class="nav-link active" data-view="draft">밴픽 보드</button>
+          <button class="nav-link" data-view="history">스크림 기록</button>
+          <button class="nav-link" data-view="draft-history">밴픽 기록</button>
+          <button class="nav-link" data-view="stats">전략 분석</button>
+          <button class="nav-link" data-view="champion-rates">챔피언 승률</button>
+        </nav>
+        <div class="top-actions">
+          <span class="session-status" id="session-status">
+            <span class="status-dot"></span>
+            <span id="session-label">로컬 미리보기</span>
+          </span>
+          <button class="icon-button" id="settings-button" aria-label="연동 설정" title="연동 설정">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 15.25a3.25 3.25 0 1 0 0-6.5 3.25 3.25 0 0 0 0 6.5Z" stroke="currentColor" stroke-width="1.6" />
+              <path d="m19.4 15 .05.05a1.75 1.75 0 0 1-2.48 2.48l-.05-.05a1.73 1.73 0 0 0-2.95 1.22v.15a1.75 1.75 0 0 1-3.5 0v-.08a1.73 1.73 0 0 0-2.95-1.23l-.05.05a1.75 1.75 0 0 1-2.48-2.48l.05-.05a1.73 1.73 0 0 0-1.22-2.95h-.15a1.75 1.75 0 0 1 0-3.5h.08a1.73 1.73 0 0 0 1.23-2.95l-.05-.05a1.75 1.75 0 0 1 2.48-2.48l.05.05a1.73 1.73 0 0 0 2.95-1.22v-.15a1.75 1.75 0 0 1 3.5 0v.08a1.73 1.73 0 0 0 2.95 1.23l.05-.05a1.75 1.75 0 0 1 2.48 2.48l-.05.05a1.73 1.73 0 0 0 1.22 2.95h.15a1.75 1.75 0 0 1 0 3.5h-.08A1.73 1.73 0 0 0 19.4 15Z" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" />
+            </svg>
+          </button>
+          <button class="github-button" id="github-button">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 .9a11.1 11.1 0 0 0-3.51 21.63c.56.1.76-.24.76-.54v-2.08c-3.1.68-3.75-1.32-3.75-1.32-.5-1.3-1.24-1.65-1.24-1.65-1.01-.69.08-.68.08-.68 1.12.08 1.71 1.15 1.71 1.15 1 .1.75 2.9 4.1 2.03.1-.72.4-1.2.72-1.48-2.47-.28-5.07-1.24-5.07-5.5 0-1.22.44-2.22 1.15-3-.12-.28-.5-1.42.11-2.96 0 0 .94-.3 3.05 1.15a10.6 10.6 0 0 1 5.55 0c2.11-1.44 3.05-1.15 3.05-1.15.61 1.54.23 2.68.11 2.96.72.78 1.15 1.78 1.15 3 0 4.27-2.6 5.21-5.08 5.49.4.35.76 1.02.76 2.06v3.05c0 .3.2.65.77.54A11.1 11.1 0 0 0 12 .9Z" />
+            </svg>
+            <span id="github-button-label">GitHub 로그인</span>
+          </button>
+        </div>
+      </header>
+
+      <main>
+        <section class="view active" id="draft-view">
+          <div class="page-heading">
+            <div class="heading-actions">
+              <span class="draft-saved" id="saved-indicator"><span class="save-check">✓</span> 자동 저장됨</span>
+              <button class="button button-outline" id="new-series-button">새 스크림</button>
+              <button class="button button-outline" id="history-shortcut">기록 보기</button>
+              <button class="button button-primary" id="save-button"><span>기록 저장</span><span aria-hidden="true">↗</span></button>
+            </div>
+          </div>
+
+          <section class="match-bar panel" aria-label="스크림 기본 정보">
+            <div class="match-field date-field">
+              <label for="match-date">SCRIM DATE</label>
+              <input id="match-date" type="date" />
+            </div>
+            <div class="match-field patch-field">
+              <label for="patch-version">패치 버전</label>
+              <input id="patch-version" type="text" maxlength="16" placeholder="26.16" />
+            </div>
+            <div class="match-field team-field">
+              <label>우리 팀</label>
+              <span class="derived-team">KRX CL</span>
+              <input id="our-team" type="text" value="KRX CL" hidden />
+            </div>
+            <span class="versus-mark">VS</span>
+            <div class="match-field team-field">
+              <label for="opponent-team">상대 팀</label>
+              <select id="opponent-team-choice" class="team-choice" aria-label="상대 팀 목록"></select>
+              <input id="opponent-team" type="text" maxlength="24" placeholder="팀 이름 직접 입력" />
+            </div>
+            <div class="match-field compact-field">
+              <label for="blue-team">블루팀</label>
+              <select id="blue-team"><option value="미정">미정</option><option value="OUR">KRX CL</option><option value="OPPONENT">상대 팀</option></select>
+            </div>
+            <div class="match-field compact-field">
+              <label>레드팀</label>
+              <span class="derived-team" id="red-team-display">미정</span>
+            </div>
+            <div class="match-field compact-field">
+              <label for="first-pick">블루팀 선후픽</label>
+              <select id="first-pick"><option value="미정">미정</option><option value="선픽">선픽</option><option value="후픽">후픽</option></select>
+            </div>
+            <div class="match-field compact-field result-field">
+              <label for="match-result">결과</label>
+              <select id="match-result"><option value="미정">미정</option><option value="승">승리</option><option value="패">패배</option></select>
+            </div>
+            <div class="match-field game-field">
+              <label for="game-number">세트</label>
+              <div class="game-stepper">
+                <button id="previous-game" aria-label="이전 세트">−</button>
+                <span id="game-number-label">GAME 1</span>
+                <button id="next-game" aria-label="다음 세트">+</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="draft-room panel" aria-label="밴픽 보드와 챔피언 선택">
+            <div class="ban-formation">
+              <section class="side-bans blue-side" aria-label="블루팀 밴">
+                <div class="team-banner"><span class="side-indicator"></span><strong id="blue-team-heading">블루팀</strong><span class="side-caption">BLUE</span><b id="blue-ban-count">0 / 5</b></div>
+                <div class="ban-slots blue-ban-slots" id="blue-ban-list"></div>
+              </section>
+              <div class="draft-controls">
+                <div class="eyebrow">CHAMPION SELECT</div>
+                <h2>밴픽 컨트롤 <span class="phase-pill" id="phase-pill">BLUE · BAN</span></h2>
+                <div class="board-progress">
+                  <span id="progress-label">0 / 20 완료</span>
+                  <div class="progress-track"><span id="progress-bar"></span></div>
+                </div>
+                <div class="draft-control-buttons">
+                  <button class="button button-outline" id="undo-button">↶ 뒤로가기</button>
+                  <button class="button button-outline" id="reset-game-button">리셋</button>
+                </div>
+              </div>
+              <section class="side-bans red-side" aria-label="레드팀 밴">
+                <div class="team-banner"><span class="side-indicator"></span><strong id="red-team-heading">레드팀</strong><span class="side-caption">RED</span><b id="red-ban-count">0 / 5</b></div>
+                <div class="ban-slots red-ban-slots" id="red-ban-list"></div>
+              </section>
+            </div>
+            <div class="draft-stage">
+              <section class="side-picks blue-side" aria-label="블루팀 픽">
+                <div class="pick-side-heading"><span class="side-indicator"></span><strong id="blue-pick-heading">블루팀 픽</strong><b id="blue-pick-count">0 / 5</b></div>
+                <div class="pick-slots" id="blue-pick-list"></div>
+              </section>
+              <section class="champion-panel" aria-label="챔피언 목록">
+                <div class="champion-heading">
+                  <div class="champion-title">
+                    <div class="eyebrow">CHAMPION POOL</div>
+                    <h2>챔피언 리스트 <span class="champion-total" id="champion-total">불러오는 중…</span></h2>
+                  </div>
+                  <div class="champion-heading-tools">
+                    <div class="lane-tabs" id="lane-tabs" role="tablist" aria-label="포지션">
+                      <button class="lane-tab active" data-lane="ALL">전체 <span id="lane-all-count">—</span></button>
+                      <button class="lane-tab" data-lane="TOP">탑</button>
+                      <button class="lane-tab" data-lane="JUNGLE">정글</button>
+                      <button class="lane-tab" data-lane="MID">미드</button>
+                      <button class="lane-tab" data-lane="ADC">원딜</button>
+                      <button class="lane-tab" data-lane="SUPPORT">서폿</button>
+                    </div>
+                    <div class="pool-hint" id="pool-hint"><span class="hint-swatch available"></span> 선택 가능 <span class="hint-divider">·</span><span class="hint-swatch unavailable"></span> 이번 세트 밴/픽 <span class="hint-divider">·</span> 선행 세트 픽</div>
+                    <div class="roster-actions">
+                      <button class="text-button roster-edit-button" id="roster-edit-button">리스트 편집</button>
+                      <button class="text-button roster-info-button" id="roster-info-button" title="챔피언 목록 안내">ⓘ</button>
+                    </div>
+                  </div>
+                </div>
+                <label class="search-box">
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8.8" cy="8.8" r="5.8" stroke="currentColor" stroke-width="1.5" /><path d="m13.2 13.2 4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
+                <input id="champion-search" type="search" placeholder="챔피언 검색" autocomplete="off" />
+                <kbd>/</kbd>
+              </label>
+              <div class="champion-grid" id="champion-grid">
+                <div class="loading-state"><span class="loader"></span><span>챔피언 목록을 불러오고 있어요</span></div>
+              </div>
+              <div class="pool-footer"><span id="pool-count">전략 리스트 · 포지션별 추천 챔피언</span><span>DATA DRAGON</span></div>
+              </section>
+              <section class="side-picks red-side" aria-label="레드팀 픽">
+                <div class="pick-side-heading"><span class="side-indicator"></span><strong id="red-pick-heading">레드팀 픽</strong><b id="red-pick-count">0 / 5</b></div>
+                <div class="pick-slots" id="red-pick-list"></div>
+              </section>
+            </div>
+            <div class="board-footer"><span id="draft-position-hint">각 픽 카드의 포지션 아이콘을 선택하세요. 결과를 승/패로 저장하려면 팀별 5개 포지션을 모두 지정해야 합니다.</span><span><span class="hint-swatch available"></span> 선택 가능 <span class="hint-divider">·</span><span class="hint-swatch unavailable"></span> 이미 선택됨</span></div>
+          </section>
+
+        </section>
+
+        <section class="view" id="history-view">
+          <div class="history-summary" id="history-summary"></div>
+          <section class="panel history-panel">
+            <div class="section-title">
+              <h2>저장한 세트</h2>
+              <div class="history-heading-actions">
+                <button class="button button-outline history-undo-button" id="history-undo" disabled>↶ 되돌리기</button>
+                <span class="history-total" id="history-total">0개 기록</span>
+                <button class="button button-outline" id="history-export">기록 내보내기 ↓</button>
+              </div>
+            </div>
+            <div class="history-table-wrap" id="history-table-wrap">
+              <table class="history-table"><thead><tr><th>날짜</th><th>패치</th><th>상대팀</th><th>결과</th><th>세트별 스크림 결과</th><th>기록</th></tr></thead><tbody id="history-rows"></tbody></table>
+            </div>
+            <div class="empty-state" id="history-empty"><span class="empty-state-icon">⌁</span><strong>아직 저장된 스크림이 없습니다.</strong><span>밴픽 보드에서 첫 세트를 플레이하고 기록을 저장해 보세요.</span><button class="button button-outline" data-go-draft>밴픽 시작하기</button></div>
+          </section>
+        </section>
+
+        <section class="view" id="draft-history-view">
+          <div class="draft-history-toolbar">
+            <div class="draft-history-filters" id="draft-history-filters" role="group" aria-label="밴픽 기록 팀 필터"></div>
+            <span class="history-total" id="draft-history-total">0세트</span>
+          </div>
+          <div class="draft-history-view-filters" role="group" aria-label="세트 및 선후픽 필터">
+            <button class="draft-history-filter" id="draft-history-game-one-filter" type="button" aria-pressed="false">1세트만 보기</button>
+            <button class="draft-history-filter" id="draft-history-first-pick-filter" type="button" aria-pressed="false">선픽만 보기</button>
+            <button class="draft-history-filter" id="draft-history-second-pick-filter" type="button" aria-pressed="false">후픽만 보기</button>
+          </div>
+          <div id="draft-history-groups"></div>
+          <div class="draft-history-load-more-wrap" id="draft-history-load-more-wrap" hidden>
+            <button class="button button-outline" id="draft-history-load-more" type="button">더 보기</button>
+          </div>
+          <div class="empty-state panel draft-history-empty" id="draft-history-empty"><span class="empty-state-icon">⌁</span><strong>아직 저장된 밴픽 기록이 없습니다.</strong><span>밴픽 보드에서 세트를 저장하면 이곳에서 확인할 수 있습니다.</span><button class="button button-outline" data-go-draft>밴픽 시작하기</button></div>
+        </section>
+
+        <section class="view" id="stats-view">
+          <div class="page-heading">
+            <div><div class="eyebrow">TEAM INSIGHTS</div><h1>전략을 <span>읽어보세요.</span></h1><p class="page-subtitle">팀·세트·선후픽·진영별 스크림 및 대회 기록을 분석합니다.</p></div>
+          </div>
+          <div class="analysis-filters panel">
+            <div class="analysis-primary-filters">
+              <div class="champion-rate-league-filter">
+                <span>리그</span>
+                <div class="champion-rate-league-buttons" id="stats-league-filter" role="group" aria-label="전략 분석 리그 선택"></div>
+              </div>
+              <div class="champion-rate-patches">
+                <span class="champion-rate-filter-label">패치</span>
+                <div class="champion-rate-patch-list" id="stats-patch-list" role="group" aria-label="전략 분석 패치 필터">
+                  <button class="champion-rate-other-patches" id="stats-other-patches" type="button" aria-expanded="false" aria-controls="stats-other-patch-list" hidden>그 외 패치 보기</button>
+                </div>
+                <div class="champion-rate-patch-list champion-rate-other-patch-list" id="stats-other-patch-list" role="group" aria-label="그 외 패치" hidden></div>
+              </div>
+              <label>팀<select id="stats-team-filter"><option value="ALL">전체 팀</option></select></label>
+            </div>
+            <div class="analysis-secondary-filters">
+              <label>세트<select id="stats-game-filter"><option value="ALL">모든 세트</option><option value="1">1세트만</option></select></label>
+              <label>선후픽<select id="stats-pick-filter"><option value="ALL">모두 보기</option><option value="선픽">선픽</option><option value="후픽">후픽</option></select></label>
+              <label>진영<select id="stats-side-filter"><option value="ALL">모두 보기</option><option value="BLUE">블루</option><option value="RED">레드</option></select></label>
+              <label>기록<select id="stats-type-filter"><option value="ALL">스크림·대회</option><option value="스크림">스크림</option><option value="대회">대회</option></select></label>
+            </div>
+          </div>
+          <div id="stats-content"></div>
+        </section>
+
+        <section class="view" id="champion-rates-view">
+          <div class="champion-rate-filters panel">
+            <div class="champion-rate-filter-top">
+              <div class="champion-rate-league-filter">
+                <span>리그</span>
+                <div class="champion-rate-league-buttons" id="champion-rate-leagues" role="group" aria-label="챔피언 승률 리그 선택"></div>
+              </div>
+              <div class="champion-rate-patches">
+                <span class="champion-rate-filter-label">패치</span>
+                <div class="champion-rate-patch-list" id="champion-rate-patch-list" role="group" aria-label="패치 필터">
+                  <button class="champion-rate-other-patches" id="champion-rate-other-patches" type="button" aria-expanded="false" aria-controls="champion-rate-other-patch-list" hidden>그 외 패치 보기</button>
+                </div>
+                <div class="champion-rate-patch-list champion-rate-other-patch-list" id="champion-rate-other-patch-list" role="group" aria-label="그 외 패치" hidden></div>
+              </div>
+              <div class="champion-rate-search-controls">
+                <label class="champion-rate-search-field">챔피언 검색<input id="champion-rate-search" type="search" placeholder="한국어, 영어 또는 초성 검색 (예: ㄹㅅ, 신짜)" autocomplete="off" /></label>
+                <label class="champion-rate-game-filter">세트<select id="champion-rate-game-filter"><option value="ALL">모든 세트</option><option value="1">1세트만</option></select></label>
+                <div class="champion-rate-pick-filter">
+                  <span>픽 역할</span>
+                  <div class="champion-rate-pick-buttons" id="champion-rate-pick-filter" role="group" aria-label="픽 역할 승률">
+                    <button class="champion-rate-pick-button active" type="button" data-champion-rate-pick="ALL" aria-pressed="true">모두</button>
+                    <button class="champion-rate-pick-button" type="button" data-champion-rate-pick="FIRST" aria-pressed="false">선픽</button>
+                    <button class="champion-rate-pick-button" type="button" data-champion-rate-pick="SECOND" aria-pressed="false">후픽</button>
+                  </div>
+                </div>
+                <span class="champion-rate-total" id="champion-rate-total">불러오는 중…</span>
+              </div>
+            </div>
+          </div>
+          <div class="champion-rate-board" id="champion-rate-board"></div>
+        </section>
+      </main>
+      <footer class="app-footer"><span>SCRIMLAB <span class="footer-dot">/</span> DRAFT ROOM</span><span>비공개 스크림 데이터를 위한 팀 전용 작업 공간.</span></footer>
+    </div>
+
+    <div class="modal-backdrop" id="champion-rate-modal" hidden>
+      <section class="modal panel champion-rate-modal" role="dialog" aria-modal="true" aria-labelledby="champion-rate-modal-title">
+        <button class="modal-close" id="champion-rate-modal-close" aria-label="닫기">×</button>
+        <div class="eyebrow">OE MATCHUP DETAILS</div>
+        <h2 id="champion-rate-modal-title">챔피언 상세</h2>
+        <div id="champion-rate-modal-content"></div>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="settings-modal" hidden>
+      <section class="modal panel" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <button class="modal-close" data-close-modal aria-label="닫기">×</button>
+        <div class="eyebrow">TEAM WORKSPACE</div>
+        <h2 id="settings-title">연동 설정</h2>
+        <p class="modal-description">Google Sheets를 연결하면 세트 기록을 공유 시트에 추가합니다. API 키나 GitHub 비밀 값은 브라우저에 저장하지 않습니다.</p>
+        <div class="settings-section">
+          <div class="settings-label"><span class="settings-icon github-icon">⌘</span><span><strong>GitHub 팀 로그인</strong><small id="github-settings-status">접속 허용 계정만 로그인할 수 있습니다.</small></span></div>
+          <button class="button button-outline button-small" id="settings-github-button">GitHub 로그인</button>
+        </div>
+        <div class="settings-section sheets-settings">
+          <div class="settings-label"><span class="settings-icon sheets-icon">▦</span><span><strong>Google Sheets</strong><small>OAuth 브라우저 클라이언트로 안전하게 연결합니다.</small></span></div>
+          <label class="settings-input-label" for="google-client-id">Google OAuth Client ID</label>
+          <input class="settings-input" id="google-client-id" type="text" placeholder="000000000000-abc123.apps.googleusercontent.com" autocomplete="off" />
+          <label class="settings-input-label" for="spreadsheet-id">스프레드시트 ID</label>
+          <input class="settings-input" id="spreadsheet-id" type="text" placeholder="docs.google.com/spreadsheets/d/ 뒤의 ID" autocomplete="off" />
+          <label class="settings-input-label" for="sheet-tab">시트 탭 이름</label>
+          <input class="settings-input" id="sheet-tab" type="text" value="Drafts" maxlength="60" />
+          <div class="settings-help">시트 탭의 첫 행에 헤더를 만들어 주세요. Google 계정은 해당 시트에 편집 권한이 있어야 합니다.</div>
+          <button class="button button-primary settings-connect" id="connect-sheets-button">설정 저장 및 Google 연결</button>
+        </div>
+        <button class="text-button modal-cancel" data-close-modal>닫기</button>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="roster-modal" hidden>
+      <section class="modal roster-modal panel" role="dialog" aria-modal="true" aria-labelledby="roster-title">
+        <button class="modal-close" data-close-roster aria-label="닫기">×</button>
+        <div class="eyebrow">CUSTOM CHAMPION POOL</div>
+        <h2 id="roster-title">포지션별 챔피언 리스트</h2>
+        <p class="modal-description">팀의 스크림 예상 챔피언을 포지션별로 입력하세요. 챔피언의 한국어 이름을 쉼표 또는 줄바꿈으로 구분합니다.</p>
+        <div class="pool-editor-grid">
+          <label class="pool-editor-field" for="pool-top"><span>탑 <small>TOP</small></span><textarea id="pool-top" rows="3" spellcheck="false"></textarea></label>
+          <label class="pool-editor-field" for="pool-jungle"><span>정글 <small>JUNGLE</small></span><textarea id="pool-jungle" rows="3" spellcheck="false"></textarea></label>
+          <label class="pool-editor-field" for="pool-mid"><span>미드 <small>MID</small></span><textarea id="pool-mid" rows="3" spellcheck="false"></textarea></label>
+          <label class="pool-editor-field" for="pool-adc"><span>원딜 <small>ADC</small></span><textarea id="pool-adc" rows="3" spellcheck="false"></textarea></label>
+          <label class="pool-editor-field" for="pool-support"><span>서폿 <small>SUPPORT</small></span><textarea id="pool-support" rows="3" spellcheck="false"></textarea></label>
+        </div>
+        <div class="pool-editor-footer">
+          <button class="text-button" id="restore-pool-button">기본 추천 목록 불러오기</button>
+          <span id="roster-count-note">현재 목록은 이 브라우저에 저장됩니다.</span>
+        </div>
+        <div class="pool-editor-actions">
+          <button class="button button-outline" data-close-roster>취소</button>
+          <button class="button button-primary" id="apply-pool-button">목록 저장</button>
+        </div>
+      </section>
+    </div>
+
+    <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+    <div class="sr-only" id="live-region" aria-live="polite"></div>
+  </body>
+</html>

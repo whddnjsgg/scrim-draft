@@ -1,0 +1,2779 @@
+const STORAGE_KEY = "scrimlab-draft-v1";
+const LANES = [
+  { id: "TOP", label: "탑", mark: "T" },
+  { id: "JUNGLE", label: "정글", mark: "J" },
+  { id: "MID", label: "미드", mark: "M" },
+  { id: "ADC", label: "원딜", mark: "A" },
+  { id: "SUPPORT", label: "서폿", mark: "S" },
+];
+
+const POOL = {
+  TOP: ["Aatrox", "Ambessa", "Camille", "Gnar", "Gragas", "Gwen", "Jax", "Kennen", "KSante", "Malphite", "Ornn", "Poppy", "Renekton", "Rumble", "Sion", "Aurora", "Yone", "Zac"],
+  JUNGLE: ["Belveth", "Briar", "Elise", "Graves", "JarvanIV", "Karthus", "Kindred", "LeeSin", "Nidalee", "Nocturne", "Sejuani", "Vi", "Viego", "MonkeyKing", "XinZhao", "Zac", "Ivern", "Skarner"],
+  MID: ["Ahri", "Akali", "Akshan", "Annie", "Aurora", "Azir", "Cassiopeia", "Hwei", "Leblanc", "Lissandra", "Orianna", "Ryze", "Sylas", "Syndra", "Taliyah", "Viktor", "Yone", "Zoe"],
+  ADC: ["Aphelios", "Ashe", "Caitlyn", "Draven", "Ezreal", "Jhin", "Jinx", "Kaisa", "Kalista", "KogMaw", "Lucian", "MissFortune", "Samira", "Sivir", "Smolder", "Tristana", "Twitch", "Varus", "Xayah", "Zeri"],
+  SUPPORT: ["Alistar", "Bard", "Braum", "Janna", "Leona", "Lulu", "Milio", "Nami", "Nautilus", "Rakan", "Renata", "Rell", "Senna", "Seraphine", "Soraka", "TahmKench", "Thresh", "Yuumi", "Poppy", "Rumble"],
+};
+
+const CHAMPION_ID_ALIASES = { wukong: "monkeyking", nunuandwillump: "nunu", renataglasc: "renata" };
+const DRAFT_SEQUENCE = [
+  ...["FIRST", "SECOND", "FIRST", "SECOND", "FIRST", "SECOND"].map((team) => ({ kind: "BAN", team })),
+  ...["FIRST", "SECOND", "SECOND", "FIRST", "FIRST", "SECOND"].map((team) => ({ kind: "PICK", team })),
+  ...["SECOND", "FIRST", "SECOND", "FIRST"].map((team) => ({ kind: "BAN", team })),
+  ...["SECOND", "FIRST", "FIRST", "SECOND"].map((team) => ({ kind: "PICK", team })),
+];
+
+const DEFAULT_SETTINGS = { clientId: "", spreadsheetId: "", sheetTab: "Drafts" };
+const now = new Date();
+const DEFAULT_STATE = {
+  date: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`,
+  patchVersion: "",
+  ourTeam: "KRX CL",
+  opponentTeam: "",
+  matchOpponentTeams: {},
+  blueTeam: "미정",
+  firstPick: "미정",
+  matchType: "스크림",
+  league: "",
+  result: "미정",
+  gameNumber: 1,
+  seriesId: "",
+  activeLane: "ALL",
+  search: "",
+  settings: DEFAULT_SETTINGS,
+  records: [],
+  historyUndo: [],
+  seriesUsed: {},
+  gameDrafts: {},
+  gameDraftHistory: {},
+  gamePatches: {},
+  gameMetadata: {},
+  actionHistory: [],
+  gameResults: {},
+  pools: null,
+  actions: Array(20).fill(null),
+};
+
+let state = { ...DEFAULT_STATE };
+let championList = [];
+let championVersion = "";
+let githubUser = null;
+let googleAccessToken = "";
+let googleTokenClient = null;
+let pendingSyncId = "";
+let selectedSlotIndex = null;
+let draftHistoryFilter = "ALL";
+let draftHistoryVisibleCount = 60;
+let draftHistoryGameOneOnly = false;
+let draftHistoryPickFilter = "ALL";
+let lckcArchiveRecords = null;
+let statsLeagues = null;
+let statsPatches = null;
+let statsPatchLeagueKey = "";
+let statsOtherPatchesOpen = false;
+const KRX_CL_SCRIM_LEAGUE = "KRX CL 스크림";
+const CHAMPION_RATE_LEAGUES = ["LCK", "LCK CL", "LPL", "WORLDS", "WORLDS Play-In", KRX_CL_SCRIM_LEAGUE];
+const POSITION_MARK_URLS = {
+  TOP: "https://i.namu.wiki/i/ABCLANkzGeoeM_51DAEPIcr2IAlUFAWEzz-latdLWCRZ1iANpfsglSPZv0h6VN_c_Zh7Cziuj9Aa8uPqGPc9Qw.svg",
+  JUNGLE: "https://i.namu.wiki/i/vdB6LIpn-SJH7fAdwIZZ_EPFQCc04csy2Jh7Th4ghWJCLvwY5vs2_ZdEOn4upMf-IZKSVirlfrWbsjNLjxjJDQ.svg",
+  MID: "https://i.namu.wiki/i/mkXW46U4APhpuJJdXrmCTVRSkzpllbQdhNIaqMdrEXLshj160CnkffpGe-r4samXb4Y_PaTAN0uhCFRYm1mkHA.svg",
+  ADC: "https://i.namu.wiki/i/-ONzp2g6sT6Fgft9enudP1wwgLw3uUSTlD2vmCYwllEAcDLOP0FXhhvG2rZ9j6DjHJw00heea-c4fCx3S53I5g.svg",
+  SUPPORT: "https://i.namu.wiki/i/j3LfArsVRnWOIt1OS_MXf2yWTL0c2-XYAxHPR2v6MYWfQH4amWS1o9J1LimlNVLn2rRNmFiOj8K-plOzMJHRyA.svg",
+};
+let championRateLeagues = null;
+let championRatePatches = null;
+let championRatePatchLeagueKey = "";
+let championRateOtherPatchesOpen = false;
+let championRatePickFilter = "ALL";
+let championRateMatchupPickFilter = "ALL";
+let toastTimer = 0;
+let googleScriptLoad = null;
+
+function $(id) {
+  return document.getElementById(id);
+}
+
+function linkedPatchGames(gameNumber) {
+  if (gameNumber >= 1 && gameNumber <= 3) return [1, 2, 3];
+  if (gameNumber >= 4 && gameNumber <= 6) return [4, 5, 6];
+  return [gameNumber];
+}
+
+function matchStartGame(gameNumber) {
+  return Math.floor((gameNumber - 1) / 3) * 3 + 1;
+}
+
+function isMatchOpeningGame(gameNumber) {
+  const number = Number(gameNumber) || 1;
+  return matchStartGame(number) === number;
+}
+
+function loadState() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+    if (!saved || typeof saved !== "object") {
+      return;
+    }
+    const gameNumber = Number.isInteger(saved.gameNumber) && saved.gameNumber > 0
+      ? saved.gameNumber
+      : DEFAULT_STATE.gameNumber;
+    const matchOpponentTeams = {};
+    if (saved.matchOpponentTeams && typeof saved.matchOpponentTeams === "object" && !Array.isArray(saved.matchOpponentTeams)) {
+      Object.entries(saved.matchOpponentTeams).forEach(([game, team]) => {
+        if (/^\d+$/.test(game) && typeof team === "string") matchOpponentTeams[game] = team;
+      });
+    }
+    const currentMatchKey = String(matchStartGame(gameNumber));
+    const savedOpponentTeam = typeof saved.opponentTeam === "string" ? saved.opponentTeam : "";
+    if (!Object.prototype.hasOwnProperty.call(matchOpponentTeams, currentMatchKey)) {
+      matchOpponentTeams[currentMatchKey] = savedOpponentTeam;
+    }
+    const gameMetadata = {};
+    if (saved.gameMetadata && typeof saved.gameMetadata === "object" && !Array.isArray(saved.gameMetadata)) {
+      Object.entries(saved.gameMetadata).forEach(([game, metadata]) => {
+        if (/^\d+$/.test(game) && metadata && typeof metadata === "object" && !Array.isArray(metadata)) {
+          gameMetadata[game] = normalizeGameMetadata(metadata);
+        }
+      });
+    }
+    const gamePatches = {};
+    if (saved.gamePatches && typeof saved.gamePatches === "object" && !Array.isArray(saved.gamePatches)) {
+      Object.entries(saved.gamePatches).forEach(([game, patch]) => {
+        if (/^\d+$/.test(game) && typeof patch === "string") gamePatches[game] = patch;
+      });
+    } else if (typeof saved.patchVersion === "string") {
+      linkedPatchGames(gameNumber).forEach((game) => {
+        gamePatches[String(game)] = saved.patchVersion;
+      });
+    }
+    if (!Object.prototype.hasOwnProperty.call(gamePatches, String(gameNumber))) {
+      gamePatches[String(gameNumber)] = typeof saved.patchVersion === "string" ? saved.patchVersion : "";
+    }
+    state = {
+      ...DEFAULT_STATE,
+      ...saved,
+      ourTeam: "KRX CL",
+      opponentTeam: matchOpponentTeams[currentMatchKey],
+      matchOpponentTeams,
+      gameNumber,
+      gamePatches,
+      patchVersion: gamePatches[String(gameNumber)],
+      firstPick: saved.firstPick === "선픽" || saved.firstPick === "후픽" ? saved.firstPick : "미정",
+      result: saved.result === "승" || saved.result === "패" ? saved.result : "미정",
+      settings: { ...DEFAULT_SETTINGS, ...(saved.settings || {}) },
+      records: Array.isArray(saved.records) ? saved.records : [],
+      historyUndo: Array.isArray(saved.historyUndo)
+        ? saved.historyUndo.slice(-50).map((entry) => ({
+          record: entry?.record || entry,
+          index: Number.isInteger(entry?.index) ? entry.index : (Array.isArray(saved.records) ? saved.records.length : 0),
+        })).filter((entry) => typeof entry.record?.id === "string")
+        : [],
+      actions: Array.isArray(saved.actions) && saved.actions.length === 20 ? saved.actions : Array(20).fill(null),
+      blueTeam: saved.blueTeam === "상대 팀" || saved.blueTeam === "OPPONENT"
+        ? "OPPONENT"
+        : saved.blueTeam === "우리 팀" || saved.blueTeam === "OUR" ? "OUR" : "미정",
+      matchType: "스크림",
+      league: typeof saved.league === "string" ? saved.league : "",
+      seriesUsed: saved.seriesUsed && typeof saved.seriesUsed === "object" ? saved.seriesUsed : {},
+      gameDrafts: saved.gameDrafts && typeof saved.gameDrafts === "object" ? saved.gameDrafts : {},
+      gameDraftHistory: saved.gameDraftHistory && typeof saved.gameDraftHistory === "object" ? saved.gameDraftHistory : {},
+      gameMetadata,
+      actionHistory: Array.isArray(saved.actionHistory) ? saved.actionHistory : [],
+      gameResults: saved.gameResults && typeof saved.gameResults === "object" ? saved.gameResults : {},
+      pools: saved.pools && typeof saved.pools === "object" ? saved.pools : null,
+    };
+    const currentGameKey = String(gameNumber);
+    if (!Object.prototype.hasOwnProperty.call(state.gameMetadata, currentGameKey)) {
+      state.gameMetadata[currentGameKey] = normalizeGameMetadata(state);
+    }
+    state.actionHistory = state.actionHistory.filter((index) => Number.isInteger(index) && state.actions[index]);
+    if (!state.actionHistory.length) state.actionHistory = state.actions.flatMap((entry, index) => entry ? [index] : []);
+  } catch (error) {
+    console.error("Could not read the saved draft.", error);
+    showToast("이 브라우저에 저장된 데이터를 읽지 못했습니다. 저장 공간을 확인해 주세요.", "error");
+  }
+}
+
+function persistState() {
+  try {
+    state.gameDrafts[String(state.gameNumber)] = state.actions.map((entry) => entry ? { ...entry } : null);
+    state.gameDraftHistory[String(state.gameNumber)] = [...state.actionHistory];
+    state.gameResults[String(state.gameNumber)] = state.result;
+    state.gameMetadata[String(state.gameNumber)] = normalizeGameMetadata(state);
+    state.matchOpponentTeams[String(matchStartGame(state.gameNumber))] = state.opponentTeam;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    $("saved-indicator").innerHTML = '<span class="save-check">✓</span> 자동 저장됨';
+    return true;
+  } catch (error) {
+    console.error("Could not save the draft locally.", error);
+    showToast("브라우저 저장 공간에 기록하지 못했습니다. 브라우저 저장 설정을 확인해 주세요.", "error");
+    $("saved-indicator").textContent = "저장 실패";
+    return false;
+  }
+}
+
+function updateRequiredFieldIndicators() {
+  const missingOpponent = !$("opponent-team").value.trim();
+  ["patch-version", "opponent-team", "opponent-team-choice", "blue-team", "first-pick", "match-result"].forEach((id) => {
+    const field = $(id);
+    const missing = id === "opponent-team" || id === "opponent-team-choice"
+      ? missingOpponent
+      : !field.value.trim() || (id !== "patch-version" && field.value === "미정");
+    field.classList.toggle("field-missing", missing);
+    field.setAttribute("aria-invalid", String(missing));
+  });
+}
+
+function normalizeGameMetadata(metadata) {
+  metadata = metadata && typeof metadata === "object" ? metadata : {};
+  const blueTeam = metadata.blueTeam === "OUR" || metadata.blueTeam === "우리 팀"
+    ? "OUR"
+    : metadata.blueTeam === "OPPONENT" || metadata.blueTeam === "상대 팀" ? "OPPONENT" : "미정";
+  const firstPick = metadata.firstPick === "선픽" || metadata.firstPick === "후픽" ? metadata.firstPick : "미정";
+  const result = metadata.result === "승" || metadata.result === "패" ? metadata.result : "미정";
+  return { blueTeam, firstPick, result };
+}
+
+function metadataForGame(gameNumber) {
+  return normalizeGameMetadata(state.gameMetadata[String(gameNumber)]);
+}
+
+function opponentTeamForGame(gameNumber) {
+  const matchKey = String(matchStartGame(gameNumber));
+  if (Object.prototype.hasOwnProperty.call(state.matchOpponentTeams, matchKey)) {
+    return state.matchOpponentTeams[matchKey];
+  }
+  return matchStartGame(gameNumber) === matchStartGame(state.gameNumber) ? state.opponentTeam : "";
+}
+
+function currentMetadataFromForm() {
+  return normalizeGameMetadata({
+    blueTeam: $("blue-team").value,
+    firstPick: $("first-pick").value,
+    result: $("match-result").value,
+  });
+}
+
+function showToast(message, type = "success", timeout = 3600) {
+  const region = $("toast-region");
+  const toast = document.createElement("div");
+  toast.className = `toast ${type}`;
+  const symbol = document.createElement("span");
+  symbol.className = "toast-symbol";
+  symbol.textContent = type === "error" ? "!" : "✓";
+  const text = document.createElement("span");
+  text.textContent = message;
+  toast.append(symbol, text);
+  region.replaceChildren(toast);
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    if (toast.parentElement === region) toast.remove();
+  }, timeout);
+}
+
+function teamName(team) {
+  if (!state.blueTeam || state.blueTeam === "미정") return "미정";
+  const ourTeam = state.ourTeam || "우리 팀";
+  const opponentTeam = state.opponentTeam || "상대 팀";
+  const blueIsOurs = state.blueTeam !== "OPPONENT" && state.blueTeam !== "상대 팀";
+  if (team === "BLUE") return blueIsOurs ? ourTeam : opponentTeam;
+  return blueIsOurs ? opponentTeam : ourTeam;
+}
+
+function draftOrder() {
+  const first = state.firstPick === "후픽" ? "RED" : "BLUE";
+  const second = first === "BLUE" ? "RED" : "BLUE";
+  return DRAFT_SEQUENCE.map(({ kind, team }) => ({ kind, team: team === "FIRST" ? first : second }));
+}
+
+function currentStep() {
+  return state.actions.findIndex((entry) => !entry);
+}
+
+function actionAt(index) {
+  return draftOrder()[index];
+}
+
+function normalizeChampionId(value) {
+  return String(value || "").toLocaleLowerCase("en").replace(/[^a-z0-9]/g, "");
+}
+
+function championById(id) {
+  const normalizedId = normalizeChampionId(id);
+  const aliasId = CHAMPION_ID_ALIASES[normalizedId] || normalizedId;
+  return championList.find((champion) => normalizeChampionId(champion.id) === aliasId)
+    || championList.find((champion) => champion.name === id);
+}
+
+function poolForLane(laneId) {
+  const saved = state.pools?.[laneId];
+  return Array.isArray(saved) ? saved : POOL[laneId] || [];
+}
+
+function excludedChampionIds() {
+  const selectedThisGame = state.actions.filter(Boolean).map((entry) => entry.id);
+  const previousGames = state.seriesUsed[String(state.gameNumber)] || [];
+  return new Set([...selectedThisGame, ...previousGames]);
+}
+
+function getPreferredLane(championId) {
+  const index = LANES.findIndex((lane) => poolForLane(lane.id).includes(championId));
+  return index < 0 ? LANES[0] : LANES[index];
+}
+
+function makeChampionCard(champion) {
+  const card = document.createElement("button");
+  const lane = getPreferredLane(champion.id);
+  const excluded = excludedChampionIds().has(champion.id);
+  const previous = (state.seriesUsed[String(state.gameNumber)] || []).includes(champion.id);
+  const canSelect = !excluded || previous;
+  card.type = "button";
+  card.className = `champion-card${excluded ? " disabled" : ""}`;
+  card.draggable = !excluded && currentStep() >= 0;
+  card.disabled = !canSelect || currentStep() === -1;
+  card.title = excluded ? (previous ? "피어리스 제한 챔피언입니다. 클릭하여 선택할 수 있습니다." : "이번 세트에서 이미 밴/픽한 챔피언입니다.") : `${champion.name} 선택`;
+  card.setAttribute("aria-label", excluded ? `${champion.name}, ${previous ? "피어리스 제한, 클릭하여 선택 가능" : "이번 세트 사용됨"}` : `${champion.name} 선택 가능`);
+
+  const imageWrap = document.createElement("span");
+  imageWrap.className = "champion-image-wrap";
+  const image = document.createElement("img");
+  image.className = "champion-image";
+  image.alt = "";
+  image.loading = "lazy";
+  image.src = `https://ddragon.leagueoflegends.com/cdn/${championVersion}/img/champion/${champion.image.full}`;
+  image.addEventListener("error", () => { image.hidden = true; });
+  imageWrap.appendChild(image);
+
+  const laneMark = document.createElement("span");
+  laneMark.className = "champion-lane";
+  laneMark.textContent = lane.mark;
+  laneMark.title = `${lane.label} 추천`;
+  imageWrap.appendChild(laneMark);
+  if (excluded) {
+    const stateLabel = document.createElement("span");
+    stateLabel.className = `champion-state${previous ? " locked" : ""}`;
+    stateLabel.textContent = previous ? "PIERLESS" : (state.actions.some((entry) => entry?.id === champion.id && entry.kind === "BAN") ? "BANNED" : "PICKED");
+    imageWrap.appendChild(stateLabel);
+  }
+
+  const label = document.createElement("span");
+  label.className = "champion-name";
+  label.textContent = champion.name;
+  card.append(imageWrap, label);
+  if (canSelect) {
+    card.addEventListener("click", () => chooseChampion(champion.id));
+  }
+  if (!excluded) {
+    card.addEventListener("dragstart", (event) => {
+      event.dataTransfer.setData("text/plain", champion.id);
+      event.dataTransfer.effectAllowed = "copy";
+    });
+  }
+  return card;
+}
+
+function expandJamo(value) {
+  return value.replace(/[ㄳㄵㄶㄺㄻㄼㄽㄾㄿㅀㅄ]/g, (character) => ({
+    ㄳ: "ㄱㅅ", ㄵ: "ㄴㅈ", ㄶ: "ㄴㅎ", ㄺ: "ㄹㄱ", ㄻ: "ㄹㅁ",
+    ㄼ: "ㄹㅂ", ㄽ: "ㄹㅅ", ㄾ: "ㄹㅌ", ㄿ: "ㄹㅍ", ㅀ: "ㄹㅎ", ㅄ: "ㅂㅅ",
+  })[character]);
+}
+
+function normalizeInitials(value) {
+  return expandJamo(value).replace(/[ㄲㄸㅃㅆㅉ]/g, (character) => ({
+    ㄲ: "ㄱ", ㄸ: "ㄷ", ㅃ: "ㅂ", ㅆ: "ㅅ", ㅉ: "ㅈ",
+  })[character]);
+}
+
+function initials(value) {
+  return [...value].map((character) => {
+    const code = character.charCodeAt(0) - 0xac00;
+    return code >= 0 && code <= 11171 ? "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"[Math.floor(code / 588)] : character;
+  }).join("");
+}
+
+function championMatchesSearch(champion, search) {
+  const query = search.trim().toLocaleLowerCase("ko");
+  if (!query) return true;
+  const name = champion.name.toLocaleLowerCase("ko");
+  const id = champion.id.toLocaleLowerCase("ko");
+  const compactName = name.replace(/\s+/g, "");
+  const compactId = id.replace(/\s+/g, "");
+  const championInitials = normalizeInitials(initials(name).replace(/\s+/g, ""));
+  return query.split(/\s+/).some((part) => {
+    const normalizedPart = normalizeInitials(part);
+    const compactPart = part.replace(/\s+/g, "");
+    return name.includes(part) || compactName.includes(compactPart) || id.includes(part)
+      || compactId.includes(compactPart) || championInitials.includes(normalizedPart);
+  });
+}
+
+function renderChampions() {
+  const grid = $("champion-grid");
+  const selected = state.activeLane === "ALL"
+    ? championList.map((champion) => champion.id)
+    : poolForLane(state.activeLane);
+  const seen = new Set();
+  const entries = selected
+    .filter((id) => !seen.has(id) && seen.add(id))
+    .map(championById)
+    .filter((champion) => champion && championMatchesSearch(champion, state.search))
+    .sort((a, b) => a.name.localeCompare(b.name, "ko"));
+  grid.replaceChildren();
+  if (!championList.length) {
+    const message = document.createElement("div");
+    message.className = "empty-pool";
+    message.textContent = "챔피언 정보를 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요.";
+    grid.appendChild(message);
+    return;
+  }
+  if (!entries.length) {
+    const message = document.createElement("div");
+    message.className = "empty-pool";
+    message.textContent = state.search.trim() ? "검색 결과가 없습니다." : "이 포지션에 등록된 챔피언이 없습니다.";
+    grid.appendChild(message);
+  } else {
+    entries.forEach((champion) => grid.appendChild(makeChampionCard(champion)));
+  }
+  if (actionAt(selectedSlotIndex ?? currentStep())?.kind === "BAN") {
+    const noBan = document.createElement("button");
+    noBan.type = "button";
+    noBan.className = "no-ban-card";
+    noBan.textContent = "노밴";
+    noBan.title = "현재 밴 슬롯을 비워 둡니다.";
+    noBan.addEventListener("click", chooseNoBan);
+    grid.prepend(noBan);
+  }
+  const unavailable = [...excludedChampionIds()].filter((id) => entries.some((champion) => champion.id === id)).length;
+  $("champion-total").textContent = `${entries.length}명`;
+  $("lane-all-count").textContent = String(championList.length);
+  $("pool-count").textContent = unavailable
+    ? `${entries.length}명 · ${unavailable}명 비활성`
+    : state.activeLane === "ALL" ? `전체 챔피언 · ${entries.length}명` : `포지션 추천 · ${entries.length}명`;
+}
+
+async function loadChampions() {
+  try {
+    const versionResponse = await fetch("https://ddragon.leagueoflegends.com/api/versions.json");
+    if (!versionResponse.ok) throw new Error(`Data Dragon 버전 요청 실패 (${versionResponse.status})`);
+    const versions = await versionResponse.json();
+    if (!Array.isArray(versions) || !versions[0]) throw new Error("Data Dragon 버전 정보가 올바르지 않습니다.");
+    championVersion = versions[0];
+    const championResponse = await fetch(`https://ddragon.leagueoflegends.com/cdn/${championVersion}/data/ko_KR/champion.json`);
+    if (!championResponse.ok) throw new Error(`챔피언 정보 요청 실패 (${championResponse.status})`);
+    const data = await championResponse.json();
+    championList = Object.values(data.data || {}).map((champion) => ({
+      id: champion.id,
+      name: champion.name,
+      image: champion.image,
+    }));
+    renderChampions();
+    renderDraftHistory();
+  } catch (error) {
+    console.error("Could not load champion data.", error);
+    championList = [];
+    renderChampions();
+    showToast("챔피언 이미지를 불러오지 못했습니다. 인터넷 연결 상태를 확인해 주세요.", "error", 5500);
+  }
+}
+
+function makePositionButton(index, action, entry, lane) {
+  const button = document.createElement("button");
+  const active = entry.lane === lane.id;
+  const assignedElsewhere = state.actions.some((other, otherIndex) => otherIndex !== index
+    && other?.kind === "PICK" && other.team === action.team && other.lane === lane.id);
+  button.type = "button";
+  button.className = `slot-position-button${active ? " active" : ""}`;
+  button.dataset.position = lane.id;
+  button.disabled = assignedElsewhere && !active;
+  button.setAttribute("aria-label", `${lane.label} 포지션 ${active ? "해제" : assignedElsewhere ? "이미 지정됨" : "선택"}`);
+  button.setAttribute("aria-pressed", String(active));
+  button.title = `${lane.label}${active ? " 포지션 해제" : assignedElsewhere ? " 포지션은 이미 다른 픽에 지정됨" : " 포지션 선택"}`;
+  const icon = document.createElement("img");
+  icon.src = POSITION_MARK_URLS[lane.id];
+  icon.alt = "";
+  icon.draggable = false;
+  button.appendChild(icon);
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const current = state.actions[index];
+    if (!current) return;
+    if (current.lane === lane.id) {
+      state.actions[index] = { ...current, lane: null };
+    } else {
+      const alreadyAssigned = state.actions.some((other, otherIndex) => otherIndex !== index
+        && other?.kind === "PICK" && other.team === action.team && other.lane === lane.id);
+      if (alreadyAssigned) return;
+      state.actions[index] = { ...current, lane: lane.id };
+    }
+    persistState();
+    maybeAutoSaveCurrentGame();
+    renderBoard();
+  });
+  return button;
+}
+
+function makeSlot(index, kind) {
+  const action = actionAt(index);
+  const entry = state.actions[index];
+  const step = currentStep();
+  const slot = document.createElement("div");
+  slot.className = `draft-slot${entry ? "" : " empty"}${entry?.noBan ? " no-ban" : ""}${index === (selectedSlotIndex ?? step) ? " active" : ""}${action.team === "RED" ? " red-side" : ""}${kind === "PICK" ? " pick-slot" : ""}`;
+  slot.dataset.index = String(index);
+  const positionLabel = entry?.kind === "PICK"
+    ? LANES.find((lane) => lane.id === entry.lane)?.label || "포지션 미지정"
+    : "";
+  const main = document.createElement("button");
+  main.type = "button";
+  main.className = "draft-slot-main";
+  main.setAttribute("aria-label", `${teamName(action.team)} ${action.kind === "BAN" ? "밴" : "픽"}${entry ? `: ${entry.noBan ? "노밴" : championById(entry.id)?.name || entry.id}${positionLabel ? ` · ${positionLabel}` : ""}` : ": 미선택"}`);
+  const team = document.createElement("span");
+  team.className = "slot-team";
+  team.title = `${teamName(action.team)} · ${action.team === "BLUE" ? "블루" : "레드"}`;
+  const number = document.createElement("span");
+  number.className = "slot-index";
+  const slotNumber = draftOrder().slice(0, index).filter((entry) => entry.kind === kind && entry.team === action.team).length + 1;
+  number.textContent = `${kind === "BAN" ? "B" : "P"}${slotNumber}`;
+  const sideLabel = document.createElement("span");
+  sideLabel.className = "slot-side-label";
+  sideLabel.textContent = teamName(action.team);
+  const avatar = document.createElement("span");
+  avatar.className = "slot-avatar";
+  const name = document.createElement("span");
+  name.className = "slot-champion";
+
+  if (entry) {
+    const champion = entry.noBan ? null : championById(entry.id);
+    if (champion) {
+      const image = document.createElement("img");
+      image.src = `https://ddragon.leagueoflegends.com/cdn/${championVersion}/img/champion/${champion.image.full}`;
+      image.alt = "";
+      avatar.appendChild(image);
+      name.textContent = champion.name;
+    }
+    if (entry.noBan) name.textContent = "노밴";
+    main.append(avatar, name, sideLabel, team);
+    main.addEventListener("click", () => clearFrom(index));
+    main.title = "이 슬롯의 선택을 취소합니다.";
+  } else {
+    main.append(team, number, name, sideLabel);
+    main.addEventListener("click", () => {
+      selectedSlotIndex = index;
+      renderBoard();
+      renderChampions();
+    });
+  }
+  slot.appendChild(main);
+  if (entry?.kind === "PICK") {
+    const controls = document.createElement("div");
+    controls.className = `slot-position-controls ${action.team === "BLUE" ? "blue" : "red"}`;
+    controls.setAttribute("role", "group");
+    controls.setAttribute("aria-label", `${teamName(action.team)} ${championById(entry.id)?.name || entry.id} 포지션 선택`);
+    LANES.forEach((lane) => controls.appendChild(makePositionButton(index, action, entry, lane)));
+    slot.appendChild(controls);
+  }
+  slot.addEventListener("dragover", (event) => {
+    if (!state.actions[index]) event.preventDefault();
+    event.dataTransfer.dropEffect = !state.actions[index] ? "copy" : "none";
+    if (!state.actions[index]) slot.classList.add("drag-target");
+  });
+  slot.addEventListener("dragleave", () => slot.classList.remove("drag-target"));
+  slot.addEventListener("drop", (event) => {
+    event.preventDefault();
+    slot.classList.remove("drag-target");
+    const championId = event.dataTransfer.getData("text/plain");
+    if (state.actions[index]) {
+      showToast("이미 채워진 슬롯입니다. 먼저 비워 주세요.", "error");
+      return;
+    }
+    selectedSlotIndex = index;
+    chooseChampion(championId);
+  });
+  return slot;
+}
+
+function renderBoard() {
+  const slots = {
+    BLUE_BAN: $("blue-ban-list"),
+    RED_BAN: $("red-ban-list"),
+    BLUE_PICK: $("blue-pick-list"),
+    RED_PICK: $("red-pick-list"),
+  };
+  Object.values(slots).forEach((list) => list.replaceChildren());
+  const order = draftOrder();
+  order.forEach((entry, index) => {
+    const list = slots[`${entry.team}_${entry.kind}`];
+    list.appendChild(makeSlot(index, entry.kind));
+  });
+  [...$("blue-ban-list").children].reverse().forEach((slot) => $("blue-ban-list").appendChild(slot));
+  Object.entries(slots).forEach(([key, list]) => {
+    const breakIndex = key === "BLUE_BAN" ? 2 : 3;
+    list.children[breakIndex]?.classList.add("draft-slot-group-break");
+  });
+
+  const completed = state.actions.filter(Boolean).length;
+  const countDone = (team, kind) => state.actions.filter((entry, index) => entry && order[index].team === team && order[index].kind === kind).length;
+  const blueBans = countDone("BLUE", "BAN");
+  const redBans = countDone("RED", "BAN");
+  const bluePicks = countDone("BLUE", "PICK");
+  const redPicks = countDone("RED", "PICK");
+  $("progress-label").textContent = `${completed} / ${order.length} 완료`;
+  $("progress-bar").style.width = `${completed / order.length * 100}%`;
+  $("blue-ban-count").textContent = `${blueBans} / 5`;
+  $("red-ban-count").textContent = `${redBans} / 5`;
+  $("blue-pick-count").textContent = `${bluePicks} / 5`;
+  $("red-pick-count").textContent = `${redPicks} / 5`;
+  $("blue-team-heading").textContent = teamName("BLUE");
+  $("red-team-heading").textContent = teamName("RED");
+  $("blue-pick-heading").textContent = `${teamName("BLUE")} 픽`;
+  $("red-pick-heading").textContent = `${teamName("RED")} 픽`;
+  $("draft-position-hint").textContent = "각 픽 카드의 포지션 아이콘을 선택하세요. 결과를 승/패로 저장하려면 팀별 5개 포지션을 모두 지정해야 합니다.";
+  const next = order[currentStep()];
+  const pill = $("phase-pill");
+  if (next) {
+    pill.textContent = `${next.team} · ${next.kind}`;
+    pill.className = `phase-pill${next.team === "RED" ? " red" : ""}`;
+  } else {
+    pill.textContent = "DRAFT COMPLETE";
+    pill.className = "phase-pill complete";
+  }
+}
+
+function chooseChampion(championId) {
+  const step = selectedSlotIndex !== null && !state.actions[selectedSlotIndex] ? selectedSlotIndex : currentStep();
+  if (step === -1) {
+    showToast("이 세트 밴픽이 모두 완료됐습니다. 다음 세트를 시작해 주세요.", "error");
+    return;
+  }
+  if (!championById(championId)) {
+    showToast("챔피언 정보를 확인하지 못했습니다.", "error");
+    return;
+  }
+  if (state.actions.some((entry) => entry?.id === championId)) {
+    showToast("이 챔피언은 이번 세트에서 이미 밴/픽했습니다.", "error");
+    return;
+  }
+  const action = draftOrder()[step];
+  const lane = action.kind === "PICK" ? null : getPreferredLane(championId).id;
+  state.actions[step] = { id: championId, kind: action.kind, team: action.team, lane };
+  state.actionHistory = state.actionHistory.filter((index) => index !== step);
+  state.actionHistory.push(step);
+  selectedSlotIndex = null;
+  state.search = "";
+  $("champion-search").value = "";
+  persistState();
+  renderBoard();
+  renderChampions();
+  maybeAutoSaveCurrentGame();
+  $("champion-search").focus();
+  const champion = championById(championId);
+  $("live-region").textContent = `${teamName(action.team)} ${action.kind === "BAN" ? "밴" : "픽"}: ${champion.name}`;
+}
+
+function chooseNoBan() {
+  const step = selectedSlotIndex !== null && !state.actions[selectedSlotIndex] ? selectedSlotIndex : currentStep();
+  const action = draftOrder()[step];
+  if (!action || action.kind !== "BAN") return;
+  state.actions[step] = { id: null, kind: "BAN", team: action.team, lane: null, noBan: true };
+  state.actionHistory = state.actionHistory.filter((index) => index !== step);
+  state.actionHistory.push(step);
+  selectedSlotIndex = null;
+  persistState();
+  renderBoard();
+  renderChampions();
+  maybeAutoSaveCurrentGame();
+}
+
+function clearFrom(index) {
+  if (!state.actions[index]) return;
+  state.actions[index] = null;
+  state.actionHistory = state.actionHistory.filter((actionIndex) => actionIndex !== index);
+  selectedSlotIndex = null;
+  persistState();
+  renderBoard();
+  renderChampions();
+  maybeAutoSaveCurrentGame();
+  showToast("선택한 슬롯을 비웠습니다.");
+}
+
+function setView(view) {
+  document.querySelectorAll(".view").forEach((section) => section.classList.toggle("active", section.id === `${view}-view`));
+  document.querySelectorAll(".nav-link").forEach((button) => button.classList.toggle("active", button.dataset.view === view));
+  if (view === "history") renderHistory();
+  if (view === "draft-history") renderDraftHistory();
+  if (view === "stats") renderStats();
+  if (view === "champion-rates") renderChampionRates();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function syncMetadataFromForm(attemptAutoSave = true) {
+  state.date = $("match-date").value;
+  state.patchVersion = $("patch-version").value.trim();
+  state.gamePatches = { ...state.gamePatches };
+  linkedPatchGames(state.gameNumber).forEach((game) => {
+    state.gamePatches[String(game)] = state.patchVersion;
+  });
+  state.ourTeam = "KRX CL";
+  $("our-team").value = state.ourTeam;
+  state.opponentTeam = $("opponent-team").value.trim();
+  state.matchOpponentTeams[String(matchStartGame(state.gameNumber))] = state.opponentTeam;
+  state.blueTeam = $("blue-team").value;
+  state.firstPick = $("first-pick").value;
+  state.result = $("match-result").value;
+  const order = draftOrder();
+  state.actions = state.actions.map((entry, index) => entry ? {
+    ...entry,
+    kind: order[index].kind,
+    team: order[index].team,
+  } : null);
+  $("blue-team").querySelector('option[value="OUR"]').textContent = state.ourTeam;
+  $("blue-team").querySelector('option[value="OPPONENT"]').textContent = state.opponentTeam || "상대 팀";
+  $("red-team-display").textContent = teamName("RED");
+  updateRequiredFieldIndicators();
+  const persisted = persistState();
+  renderBoard();
+  if (persisted && attemptAutoSave) maybeAutoSaveCurrentGame();
+}
+
+function handleTeamChoice(inputId, selectId) {
+  const input = $(inputId);
+  const select = $(selectId);
+  if (select.value === "__custom") {
+    input.hidden = false;
+    input.value = "";
+    input.focus();
+  } else {
+    input.value = select.value;
+    input.hidden = true;
+  }
+  syncMetadataFromForm();
+}
+
+function updateTeamChoices() {
+  state.ourTeam = "KRX CL";
+  $("our-team").value = state.ourTeam;
+  const input = $("opponent-team");
+  const select = $("opponent-team-choice");
+  const current = input.value.trim();
+  const knownTeams = new Set(state.records.map((record) => record.opponentTeam)
+    .filter((name) => name && name !== "KRX CL" && name !== "우리 팀" && name !== "상대 팀"));
+  const names = new Set([...knownTeams, current].filter((name) => name && name !== "KRX CL" && name !== "우리 팀" && name !== "상대 팀"));
+  select.replaceChildren(new Option("미정", ""), ...[...names].sort((a, b) => a.localeCompare(b, "ko")).map((name) => new Option(name, name)), new Option("기타 (직접 입력)", "__custom"));
+  const matchesKnown = [...select.options].some((option) => option.value === current);
+  select.value = !current ? "" : matchesKnown ? current : "__custom";
+  input.hidden = select.value !== "__custom";
+  $("blue-team").querySelector('option[value="OUR"]').textContent = state.ourTeam;
+  $("blue-team").querySelector('option[value="OPPONENT"]').textContent = state.opponentTeam || "상대 팀";
+  $("red-team-display").textContent = teamName("RED");
+}
+
+function updateGameLabel() {
+  $("game-number-label").textContent = `GAME ${state.gameNumber}`;
+  $("previous-game").disabled = state.gameNumber <= 1;
+  $("previous-game").style.opacity = state.gameNumber <= 1 ? ".42" : "1";
+  $("previous-game").style.cursor = state.gameNumber <= 1 ? "not-allowed" : "pointer";
+}
+
+function hasCompletePositions(actions = state.actions) {
+  const picksByTeam = { BLUE: [], RED: [] };
+  actions.forEach((entry) => {
+    if (entry?.kind === "PICK" && (entry.team === "BLUE" || entry.team === "RED")) picksByTeam[entry.team].push(entry);
+  });
+  return Object.values(picksByTeam).every((picks) => {
+    const positions = picks.map((entry) => entry.lane);
+    return positions.length === LANES.length
+      && positions.every((position) => LANES.some((lane) => lane.id === position))
+      && new Set(positions).size === LANES.length;
+  });
+}
+
+function gameRecordReadinessIssues(gameNumber, actions, metadata = metadataForGame(gameNumber)) {
+  const issues = [];
+  const gameKey = String(gameNumber);
+  const patchVersion = state.gamePatches[gameKey] || (gameNumber === state.gameNumber ? state.patchVersion : "");
+  const opponentTeam = opponentTeamForGame(gameNumber);
+  const picks = (Array.isArray(actions) ? actions : []).filter((entry) => entry?.kind === "PICK" && entry.id);
+  const bluePicks = picks.filter((entry) => entry.team === "BLUE").length;
+  const redPicks = picks.filter((entry) => entry.team === "RED").length;
+  const assignedPositions = picks.filter((entry) => LANES.some((lane) => lane.id === entry.lane)).length;
+
+  if (!patchVersion.trim()) issues.push("패치 버전");
+  if (!opponentTeam.trim()) issues.push("상대 팀");
+  if (metadata.blueTeam === "미정") issues.push("블루팀");
+  if (metadata.firstPick === "미정") issues.push("블루팀 선후픽");
+  if (picks.length !== 10 || bluePicks !== 5 || redPicks !== 5) {
+    issues.push(`챔피언 픽 카드 10장 (현재 ${picks.length}/10, 블루 ${bluePicks}/5·레드 ${redPicks}/5)`);
+  }
+  if (!hasCompletePositions(Array.isArray(actions) ? actions : [])) {
+    issues.push(`픽 카드 포지션 10개 (현재 ${assignedPositions}/10, 팀별 중복 없이 지정)`);
+  }
+  return issues;
+}
+
+function validateGameRecordReadiness(gameNumber, actions, metadata = metadataForGame(gameNumber)) {
+  const issues = gameRecordReadinessIssues(gameNumber, actions, metadata);
+  if (!issues.length) return true;
+  window.alert(`GAME ${gameNumber}: 결과를 저장할 수 없습니다. 아래 항목을 먼저 설정해 주세요.\n\n${issues.map((issue) => `• ${issue}`).join("\n")}`);
+  return false;
+}
+
+function changeGame(delta) {
+  const next = state.gameNumber + delta;
+  if (next < 1) return;
+  syncMetadataFromForm(false);
+  if (delta > 0 && (state.result === "승" || state.result === "패")
+      && !validateGameRecordReadiness(state.gameNumber, state.actions, currentMetadataFromForm())) return;
+  const currentGameKey = String(state.gameNumber);
+  state.gameMetadata[currentGameKey] = currentMetadataFromForm();
+  const savedCurrentGame = state.actions.map((entry) => entry ? { ...entry } : null);
+  state.gameDrafts[String(state.gameNumber)] = savedCurrentGame;
+  state.gameDraftHistory[String(state.gameNumber)] = [...state.actionHistory];
+  state.gameResults[String(state.gameNumber)] = state.result;
+  const firstGameInMatch = Math.floor((next - 1) / 3) * 3 + 1;
+  const earlierDrafts = Object.entries(state.gameDrafts)
+    .filter(([game]) => Number(game) >= firstGameInMatch && Number(game) < next)
+    .flatMap(([, actions]) => Array.isArray(actions) ? actions.filter((entry) => entry?.kind === "PICK").map((entry) => entry.id) : []);
+  state.seriesUsed[String(next)] = [...new Set(earlierDrafts)];
+  state.gameNumber = next;
+  state.patchVersion = state.gamePatches[String(next)] || "";
+  $("patch-version").value = state.patchVersion;
+  const nextMatchKey = String(matchStartGame(next));
+  state.opponentTeam = state.matchOpponentTeams[nextMatchKey] || "";
+  $("opponent-team").value = state.opponentTeam;
+  selectedSlotIndex = null;
+  const savedNextGame = state.gameDrafts[String(next)];
+  state.actions = Array.isArray(savedNextGame) && savedNextGame.length === 20
+    ? savedNextGame.map((entry) => entry ? { ...entry } : null)
+    : Array(20).fill(null);
+  state.actionHistory = Array.isArray(state.gameDraftHistory[String(next)])
+    ? state.gameDraftHistory[String(next)].filter((index) => state.actions[index])
+    : state.actions.flatMap((entry, index) => entry ? [index] : []);
+  const nextMetadata = metadataForGame(next);
+  state.blueTeam = nextMetadata.blueTeam;
+  state.firstPick = nextMetadata.firstPick;
+  state.result = nextMetadata.result;
+  state.gameResults[String(next)] = state.result;
+  $("blue-team").value = state.blueTeam;
+  $("first-pick").value = state.firstPick;
+  $("match-result").value = state.result;
+  updateRequiredFieldIndicators();
+  updateTeamChoices();
+  updateGameLabel();
+  const statePersisted = persistState();
+  renderBoard();
+  renderChampions();
+  if (statePersisted) {
+    showToast(`GAME ${next} · 앞 세트 픽 챔피언이 피어리스 처리되었습니다.`);
+  }
+}
+
+function startNewSeries() {
+  state.gameNumber = 1;
+  state.seriesId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  selectedSlotIndex = null;
+  state.gameDrafts = {};
+  state.gameDraftHistory = {};
+  state.gamePatches = {};
+  state.matchOpponentTeams = {};
+  state.gameMetadata = {};
+  state.actionHistory = [];
+  state.seriesUsed = {};
+  state.gameResults = {};
+  state.actions = Array(20).fill(null);
+  state.patchVersion = "";
+  state.opponentTeam = "";
+  state.blueTeam = "미정";
+  state.firstPick = "미정";
+  state.result = "미정";
+  state.matchType = "스크림";
+  state.league = "";
+  updateTeamChoices();
+  $("blue-team").value = state.blueTeam;
+  $("first-pick").value = state.firstPick;
+  $("match-result").value = "미정";
+  $("patch-version").value = "";
+  const date = new Date();
+  state.date = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  $("match-date").value = state.date;
+  $("opponent-team").value = state.opponentTeam;
+  updateRequiredFieldIndicators();
+  updateGameLabel();
+  updateTeamChoices();
+  persistState();
+  renderBoard();
+  renderChampions();
+  showToast("새 스크림을 시작했습니다. 저장된 기록은 보존됩니다.");
+}
+
+function ensureSeriesId() {
+  if (!state.seriesId) state.seriesId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return state.seriesId;
+}
+
+function buildRecord(gameNumber, actions, metadata) {
+  const gameKey = String(gameNumber);
+  const gameMetadata = normalizeGameMetadata(metadata);
+  const seriesId = ensureSeriesId();
+  const existingRecords = state.records.filter((record) => record.seriesId === seriesId && Number(record.gameNumber || 1) === gameNumber);
+  const existing = existingRecords.find((record) => record.sheetsUpdatedRange) || existingRecords[0];
+  const blueIsOurs = gameMetadata.blueTeam !== "OPPONENT";
+  const opponentTeam = opponentTeamForGame(gameNumber) || "상대 팀";
+  return {
+    id: existing?.id || (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`),
+    savedAt: new Date().toISOString(),
+    date: state.date,
+    patchVersion: state.gamePatches[gameKey] || (gameNumber === state.gameNumber ? state.patchVersion : ""),
+    gameNumber,
+    seriesId,
+    ourTeam: state.ourTeam || "KRX CL",
+    opponentTeam,
+    blueTeam: gameMetadata.blueTeam,
+    blueTeamName: blueIsOurs ? state.ourTeam || "KRX CL" : opponentTeam,
+    redTeamName: blueIsOurs ? opponentTeam : state.ourTeam || "KRX CL",
+    firstPick: gameMetadata.firstPick,
+    redFirstPick: gameMetadata.firstPick === "후픽" ? "선픽" : "후픽",
+    blueSide: gameMetadata.blueTeam,
+    matchType: state.matchType,
+    league: KRX_CL_SCRIM_LEAGUE,
+    result: gameMetadata.result,
+    actions: actions.map((entry) => entry ? { ...entry } : null),
+    seriesUsed: [...(state.seriesUsed[gameKey] || [])],
+    sheetsSynced: false,
+    sheetsUpdatedRange: existing?.sheetsUpdatedRange || "",
+  };
+}
+
+function upsertDraftRecord(gameNumber, actions, metadata) {
+  const record = buildRecord(gameNumber, actions, metadata);
+  const existingRecords = state.records.filter((saved) => saved.seriesId === record.seriesId
+    && Number(saved.gameNumber || 1) === gameNumber);
+  if (existingRecords.length) {
+    const existing = existingRecords.find((saved) => saved.sheetsUpdatedRange) || existingRecords[0];
+    const index = state.records.indexOf(existing);
+    state.records = state.records.filter((saved) => saved.seriesId !== record.seriesId
+      || Number(saved.gameNumber || 1) !== gameNumber);
+    state.records.splice(Math.min(index, state.records.length), 0, { ...existing, ...record });
+  } else {
+    state.records.unshift(record);
+  }
+  state.records = state.records.slice(0, 500);
+  return record;
+}
+
+function renderSavedRecords() {
+  renderHistory();
+  renderDraftHistory();
+  updateTeamChoices();
+}
+
+function maybeAutoSaveCurrentGame(showSavedNotice = false) {
+  if (state.result !== "승" && state.result !== "패") return false;
+  const metadata = currentMetadataFromForm();
+  const issues = gameRecordReadinessIssues(state.gameNumber, state.actions, metadata);
+  if (issues.length) return false;
+
+  const seriesId = ensureSeriesId();
+  const hadRecord = state.records.some((record) => record.seriesId === seriesId
+    && Number(record.gameNumber || 1) === state.gameNumber);
+  const previousRecords = [...state.records];
+  const record = upsertDraftRecord(state.gameNumber, state.actions, metadata);
+  if (!persistState()) {
+    state.records = previousRecords;
+    return false;
+  }
+  renderSavedRecords();
+  if (googleAccessToken && state.settings.clientId && state.settings.spreadsheetId) {
+    saveRecordToSheet(record.id);
+  }
+  if (showSavedNotice || !hadRecord) {
+    showToast(`GAME ${state.gameNumber} 결과를 기준으로 기록을 자동 저장했습니다.`);
+  }
+  return true;
+}
+
+function formatActionList(record, kind) {
+  return record.actions
+    .filter((entry) => entry?.kind === kind)
+    .map((entry) => entry.noBan ? "노밴" : championById(entry.id)?.name || entry.id)
+    .join(", ") || "—";
+}
+
+function bluePickRole(record) {
+  if (record.blueSide || record.blueTeamName) return record.firstPick || "선픽";
+  const blueIsOurs = record.blueTeam !== "상대 팀" && record.blueTeam !== "OPPONENT";
+  if (blueIsOurs) return record.firstPick || "선픽";
+  return record.firstPick === "선픽" ? "후픽" : "선픽";
+}
+
+function redPickRole(record) {
+  return record.redFirstPick || (bluePickRole(record) === "선픽" ? "후픽" : "선픽");
+}
+
+function pickRoleForTeam(record, teamName) {
+  if (!teamName) return bluePickRole(record);
+  if (teamName === record.blueTeamName) return bluePickRole(record);
+  if (teamName === record.redTeamName) return redPickRole(record);
+  return null;
+}
+
+function saveDraft() {
+  syncMetadataFromForm(false);
+  const drafts = Object.entries(state.gameDrafts)
+    .filter(([game, actions]) => /^\d+$/.test(game) && Array.isArray(actions))
+    .map(([game, actions]) => [Number(game), actions])
+    .filter(([gameNumber]) => {
+      const result = metadataForGame(gameNumber).result;
+      return result === "승" || result === "패";
+    });
+  if (!drafts.length) {
+    showToast("기록할 세트가 없습니다. 결과를 승리 또는 패배로 입력해 주세요.", "error");
+    return;
+  }
+  for (const [gameNumber, actions] of drafts) {
+    const metadata = metadataForGame(gameNumber);
+    if (!validateGameRecordReadiness(gameNumber, actions, metadata)) return;
+  }
+  const previousRecords = [...state.records];
+  const savedRecords = drafts.map(([gameNumber, actions]) =>
+    upsertDraftRecord(gameNumber, actions, metadataForGame(gameNumber)));
+  if (!persistState()) {
+    state.records = previousRecords;
+    return;
+  }
+  renderSavedRecords();
+  showToast(`이 브라우저에 ${savedRecords.length}개 세트 기록을 저장했습니다.`);
+
+  if (githubUser && state.settings.clientId && state.settings.spreadsheetId) {
+    pendingSyncId = "*";
+    connectGoogleAndSync("*");
+  } else if (!githubUser) {
+    showToast("Google Sheets 공유 저장을 하려면 먼저 GitHub 팀 로그인이 필요합니다.", "error", 4800);
+  } else {
+    openSettings();
+    showToast("Sheets 연동 정보를 입력하면 기록을 공유할 수 있습니다.", "error", 4800);
+  }
+}
+
+function googleScriptReady() {
+  if (window.google?.accounts?.oauth2) return Promise.resolve();
+  if (googleScriptLoad) return googleScriptLoad;
+  googleScriptLoad = new Promise((resolve, reject) => {
+    let script = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
+    if (!script) {
+      script = document.createElement("script");
+      script.src = "https://accounts.google.com/gsi/client";
+      script.async = true;
+      script.defer = true;
+      document.head.appendChild(script);
+    }
+    let attempts = 0;
+    const timer = window.setInterval(() => {
+      attempts += 1;
+      if (window.google?.accounts?.oauth2) {
+        window.clearInterval(timer);
+        resolve();
+      } else if (attempts > 40) {
+        window.clearInterval(timer);
+        reject(new Error("Google Identity Services를 불러오지 못했습니다. 인터넷 연결과 브라우저 광고 차단 설정을 확인해 주세요."));
+      }
+    }, 100);
+    script.addEventListener("error", () => {
+      window.clearInterval(timer);
+      reject(new Error("Google 인증 스크립트를 불러오지 못했습니다."));
+    }, { once: true });
+  }).finally(() => { googleScriptLoad = null; });
+  return googleScriptLoad;
+}
+
+async function connectGoogleAndSync(recordId) {
+  if (!state.settings.clientId || !state.settings.spreadsheetId) {
+    openSettings();
+    showToast("먼저 Google OAuth Client ID와 스프레드시트 ID를 설정해 주세요.", "error");
+    return;
+  }
+  try {
+    await googleScriptReady();
+    if (recordId && !state.records.find((entry) => entry.id === recordId)) throw new Error("저장할 세트 기록을 찾지 못했습니다.");
+    pendingSyncId = recordId;
+    if (!googleTokenClient) {
+      googleTokenClient = window.google.accounts.oauth2.initTokenClient({
+        client_id: state.settings.clientId,
+        scope: "https://www.googleapis.com/auth/spreadsheets",
+        callback: async (response) => {
+          if (response.error) {
+            showToast(`Google 계정 연결 실패: ${response.error}`, "error", 5000);
+            return;
+          }
+          googleAccessToken = response.access_token;
+          const targetId = pendingSyncId;
+          pendingSyncId = "";
+          const targets = targetId === "*"
+            ? state.records.filter((record) => !record.sheetsSynced).map((record) => record.id)
+            : targetId ? [targetId] : [];
+          for (const id of targets) await saveRecordToSheet(id);
+          if (!targets.length) showToast("Google 계정을 연결했습니다. 이후 저장한 세트는 Sheets에 자동 기록됩니다.");
+        },
+        error_callback: (error) => {
+          showToast(`Google 인증에 실패했습니다: ${error.message || error.type || "다시 시도해 주세요."}`, "error", 5000);
+        },
+      });
+    }
+    googleTokenClient.requestAccessToken({ prompt: googleAccessToken ? "" : "consent" });
+  } catch (error) {
+    console.error("Google Sheets connection failed.", error);
+    showToast(error.message || "Google Sheets 연결에 실패했습니다.", "error", 5200);
+  }
+}
+
+async function saveRecordToSheet(recordId) {
+  const record = state.records.find((entry) => entry.id === recordId);
+  if (!record) throw new Error("저장할 세트 기록을 찾지 못했습니다.");
+  const row = [
+    record.id, record.savedAt, record.date, record.patchVersion || "", record.gameNumber, record.matchType || "스크림", record.ourTeam,
+    record.opponentTeam, record.blueTeamName || record.blueTeam, record.redTeamName || "",
+    bluePickRole(record), redPickRole(record), record.result,
+    formatActionList(record, "BAN"), formatActionList(record, "PICK"),
+    record.seriesUsed.map((id) => championById(id)?.name || id).join(", "),
+    record.actions.map((entry, index) => entry ? `${index + 1}:${entry.team}:${entry.kind}:${entry.id}` : "").filter(Boolean).join(" | "),
+    record.actions.filter(Boolean).length, record.seriesId || "",
+    record.league || "",
+    record.actions.filter((entry) => entry?.kind === "PICK")
+      .map((entry) => `${entry.team}:${entry.id}:${entry.lane || ""}`).join(" | "),
+  ];
+  const baseUrl = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(state.settings.spreadsheetId)}/values/`;
+  const url = record.sheetsUpdatedRange
+    ? `${baseUrl}${encodeURIComponent(record.sheetsUpdatedRange)}?valueInputOption=RAW`
+    : `${baseUrl}${encodeURIComponent(`'${state.settings.sheetTab.replace(/'/g, "''")}'!A:U`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`;
+  try {
+    const response = await fetch(url, {
+      method: record.sheetsUpdatedRange ? "PUT" : "POST",
+      headers: { Authorization: `Bearer ${googleAccessToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ majorDimension: "ROWS", values: [row] }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      if (response.status === 401) googleAccessToken = "";
+      const detail = result.error?.message || `HTTP ${response.status}`;
+      throw new Error(`Sheets 저장 실패: ${detail}`);
+    }
+    record.sheetsSynced = true;
+    record.sheetsUpdatedRange = result.updates?.updatedRange || "";
+    persistState();
+    renderHistory();
+    renderDraftHistory();
+    showToast("Google Sheets에 세트 기록을 저장했습니다.");
+  } catch (error) {
+    console.error("Could not save draft to Google Sheets.", error);
+    showToast(`${error.message || "Google Sheets 저장 실패"} · 로컬 기록은 보존되었습니다. 기록 탭에서 다시 시도할 수 있어요.`, "error", 6500);
+  }
+}
+
+function openSettings() {
+  $("google-client-id").value = state.settings.clientId;
+  $("spreadsheet-id").value = state.settings.spreadsheetId;
+  $("sheet-tab").value = state.settings.sheetTab || "Drafts";
+  updateSettingsAuthStatus();
+  $("settings-modal").hidden = false;
+  $("google-client-id").focus();
+}
+
+function writePoolEditor(pools) {
+  LANES.forEach((lane) => {
+    const names = (pools[lane.id] || []).map((id) => championById(id)?.name).filter(Boolean);
+    $(`pool-${lane.id.toLowerCase()}`).value = names.join(", ");
+  });
+  const total = new Set(LANES.flatMap((lane) => pools[lane.id] || [])).size;
+  $("roster-count-note").textContent = `${total}명의 챔피언이 포지션 리스트에 포함됩니다.`;
+}
+
+function openRosterEditor() {
+  if (!championList.length) {
+    showToast("챔피언 정보를 불러온 뒤 목록을 편집할 수 있습니다.", "error");
+    return;
+  }
+  writePoolEditor(state.pools || POOL);
+  $("roster-modal").hidden = false;
+  $("pool-top").focus();
+}
+
+function closeRosterEditor() {
+  $("roster-modal").hidden = true;
+  $("roster-edit-button").focus();
+}
+
+function applyChampionPools() {
+  const nameToId = new Map();
+  championList.forEach((champion) => {
+    nameToId.set(champion.name.trim().toLocaleLowerCase("ko"), champion.id);
+    nameToId.set(champion.id.trim().toLocaleLowerCase("ko"), champion.id);
+  });
+  const pools = {};
+  const unknownNames = [];
+  LANES.forEach((lane) => {
+    const value = $(`pool-${lane.id.toLowerCase()}`).value;
+    const names = value.split(/[,，\n\r]+/).map((name) => name.trim()).filter(Boolean);
+    pools[lane.id] = [...new Set(names.map((name) => {
+      const championId = nameToId.get(name.toLocaleLowerCase("ko"));
+      if (!championId) unknownNames.push(name);
+      return championId;
+    }).filter(Boolean))];
+  });
+  if (unknownNames.length) {
+    showToast(`목록에서 찾지 못한 챔피언: ${[...new Set(unknownNames)].join(", ")}`, "error", 6000);
+    return;
+  }
+  state.pools = pools;
+  persistState();
+  renderChampions();
+  closeRosterEditor();
+  showToast("포지션별 챔피언 리스트를 저장했습니다.");
+}
+
+function closeSettings() {
+  $("settings-modal").hidden = true;
+  $("settings-button").focus();
+}
+
+function saveSettings() {
+  const clientId = $("google-client-id").value.trim();
+  const spreadsheetId = $("spreadsheet-id").value.trim();
+  const sheetTab = $("sheet-tab").value.trim() || "Drafts";
+  if (!clientId || !spreadsheetId) {
+    showToast("Google OAuth Client ID와 스프레드시트 ID를 모두 입력해 주세요.", "error");
+    return;
+  }
+  state.settings.clientId = clientId;
+  state.settings.spreadsheetId = spreadsheetId;
+  state.settings.sheetTab = sheetTab;
+  googleAccessToken = "";
+  googleTokenClient = null;
+  persistState();
+  closeSettings();
+  showToast("Google Sheets 설정을 저장했습니다.");
+  if (!state.settings.clientId || !state.settings.spreadsheetId) return;
+  const unsynced = state.records.some((record) => !record.sheetsSynced);
+  if (githubUser) connectGoogleAndSync(unsynced ? "*" : "");
+}
+
+function updateSettingsAuthStatus() {
+  $("github-settings-status").textContent = githubUser
+    ? `로그인 중: @${githubUser.login} · 허용된 팀 계정`
+    : "접속 허용 계정만 로그인할 수 있습니다.";
+  $("github-button-label").textContent = githubUser ? `@${githubUser.login}` : "GitHub 로그인";
+  $("settings-github-button").textContent = githubUser ? "GitHub 로그아웃" : "GitHub 로그인";
+  $("session-label").textContent = githubUser ? `@${githubUser.login}` : "로컬 미리보기";
+  $("session-status").classList.toggle("connected", Boolean(githubUser));
+}
+
+async function loadGitHubSession() {
+  if (!["http:", "https:"].includes(location.protocol)) return;
+  try {
+    const response = await fetch("/api/auth/me", { credentials: "same-origin", headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error(`로그인 상태 확인 실패 (HTTP ${response.status})`);
+    const result = await response.json();
+    githubUser = result.user || null;
+  } catch (error) {
+    console.error("Could not verify GitHub session.", error);
+    showToast("GitHub 로그인 상태를 확인할 수 없습니다. 배포된 사이트의 인증 설정을 확인해 주세요.", "error", 5000);
+  }
+  updateSettingsAuthStatus();
+}
+
+async function startGitHubLogin() {
+  if (githubUser) {
+    try {
+      const response = await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+      if (!response.ok) throw new Error(`로그아웃 실패 (HTTP ${response.status})`);
+      githubUser = null;
+      updateSettingsAuthStatus();
+      showToast("GitHub에서 로그아웃했습니다.");
+    } catch (error) {
+      console.error("GitHub logout failed.", error);
+      showToast(error.message || "로그아웃하지 못했습니다.", "error");
+    }
+    return;
+  }
+  redirectToGitHubLogin();
+}
+
+function redirectToGitHubLogin() {
+  if (!["http:", "https:"].includes(location.protocol)) {
+    showToast("GitHub 로그인은 Cloudflare Pages에 배포된 사이트에서 사용할 수 있습니다.", "error", 5200);
+    return;
+  }
+  location.assign("/api/auth/login");
+}
+
+function renderHistory() {
+  const rows = $("history-rows");
+  const records = [...state.records].sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.gameNumber || 1) - (a.gameNumber || 1) || (b.savedAt || "").localeCompare(a.savedAt || ""));
+  const matches = groupHistoryRecords(records);
+  rows.replaceChildren();
+  $("history-total").textContent = `${matches.length}매치 · ${records.length}세트`;
+  $("history-undo").disabled = !state.historyUndo.length;
+  $("history-empty").hidden = records.length > 0;
+  $("history-table-wrap").hidden = records.length === 0;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const cutoff = new Date(today);
+  cutoff.setDate(cutoff.getDate() - 6);
+  const cutoffDate = formatDateKey(cutoff);
+  const todayDate = formatDateKey(today);
+  const recentRecords = records.filter((record) => record.date >= cutoffDate && record.date <= todayDate);
+  const recentMatches = matches.filter((match) => match.date >= cutoffDate && match.date <= todayDate);
+  const allSetStats = getSetStats(records);
+  const recentSetStats = getSetStats(recentRecords);
+  const allMatchStats = getMatchStats(matches);
+  const recentMatchStats = getMatchStats(recentMatches);
+  $("history-summary").innerHTML = [
+    statCard("매치 전적 · 전체", formatHistoryStats(allMatchStats)),
+    statCard("세트 전적 · 전체", formatHistoryStats(allSetStats)),
+    statCard("매치 전적 · 최근 7일", formatHistoryStats(recentMatchStats)),
+    statCard("세트 전적 · 최근 7일", formatHistoryStats(recentSetStats)),
+  ].join("");
+
+  matches.forEach((match) => {
+    const row = document.createElement("tr");
+    const date = document.createElement("td");
+    date.textContent = match.date || "—";
+    const patch = document.createElement("td");
+    patch.textContent = match.patchVersion || "—";
+    const opponent = document.createElement("td");
+    opponent.className = "match-cell";
+    opponent.textContent = match.opponentTeam || "상대 팀";
+    const result = document.createElement("td");
+    result.appendChild(makeResultBadge(matchOutcome(match.records), formatMatchScore(match.records)));
+    const setResults = document.createElement("td");
+    setResults.className = "set-results";
+    match.records.forEach((record) => {
+      const set = document.createElement("span");
+      set.className = "set-result";
+      const deleteButton = document.createElement("button");
+      deleteButton.type = "button";
+      deleteButton.className = "history-delete-button";
+      deleteButton.textContent = "×";
+      deleteButton.title = `GAME ${record.gameNumber || 1} 기록 삭제`;
+      deleteButton.setAttribute("aria-label", `GAME ${record.gameNumber || 1} 기록 삭제`);
+      deleteButton.addEventListener("click", () => deleteHistoryRecord(record.id));
+      set.append(`GAME ${record.gameNumber || 1} `, makeResultBadge(record.result), deleteButton);
+      setResults.appendChild(set);
+    });
+    const actions = document.createElement("td");
+    const detailsRow = document.createElement("tr");
+    detailsRow.hidden = true;
+    const detailsCell = document.createElement("td");
+    detailsCell.colSpan = 6;
+    detailsCell.appendChild(makeSeriesDetails(match.records));
+    detailsRow.appendChild(detailsCell);
+    const detailsButton = document.createElement("button");
+    detailsButton.className = "sync-button";
+    detailsButton.textContent = "세트 기록";
+    detailsButton.setAttribute("aria-expanded", "false");
+    detailsButton.addEventListener("click", () => {
+      detailsRow.hidden = !detailsRow.hidden;
+      detailsButton.textContent = detailsRow.hidden ? "세트 기록" : "닫기";
+      detailsButton.setAttribute("aria-expanded", String(!detailsRow.hidden));
+    });
+    actions.appendChild(detailsButton);
+    row.append(date, patch, opponent, result, setResults, actions);
+    rows.append(row, detailsRow);
+  });
+}
+
+function makeLckcArchiveRecords() {
+  if (lckcArchiveRecords) return lckcArchiveRecords;
+  const matches = Array.isArray(window.LCKC2026_DATA) ? window.LCKC2026_DATA : [];
+  lckcArchiveRecords = matches.map((match) => {
+    const firstTeam = match.blueFirst ? "BLUE" : "RED";
+    const secondTeam = firstTeam === "BLUE" ? "RED" : "BLUE";
+    const draft = {
+      BLUE: { bans: match.blueBans, picks: match.bluePicks },
+      RED: { bans: match.redBans, picks: match.redPicks },
+    };
+    const used = { BLUE: { BAN: 0, PICK: 0 }, RED: { BAN: 0, PICK: 0 } };
+    const actions = DRAFT_SEQUENCE.map(({ kind, team }) => {
+      const side = team === "FIRST" ? firstTeam : secondTeam;
+      const champion = draft[side][kind === "BAN" ? "bans" : "picks"][used[side][kind]];
+      used[side][kind] += 1;
+      return champion ? { id: champion, kind, team: side } : null;
+    });
+    const blueWon = match.blueWon === null ? null : Boolean(match.blueWon);
+    const firstPick = match.blueFirst ? "선픽" : "후픽";
+    return {
+      id: `lckc-2026:${match.id}`,
+      source: "LCKC",
+      league: "LCK CL",
+      date: match.date,
+      matchDateTime: match.time,
+      patchVersion: match.patch,
+      gameNumber: match.game,
+      matchType: "대회",
+      ourTeam: match.blue,
+      opponentTeam: match.red,
+      blueTeam: "OUR",
+      blueSide: "OUR",
+      blueTeamName: match.blue,
+      redTeamName: match.red,
+      firstPick,
+      redFirstPick: firstPick === "선픽" ? "후픽" : "선픽",
+      result: blueWon === null ? "미정" : blueWon ? "승" : "패",
+      actions,
+    };
+  });
+  return lckcArchiveRecords;
+}
+
+function renderDraftHistoryFilters() {
+  const container = $("draft-history-filters");
+  const teams = [...new Set(makeLckcArchiveRecords().flatMap((record) => [record.blueTeamName, record.redTeamName]))]
+    .sort((a, b) => a.localeCompare(b));
+  const filters = [
+    { value: "ALL", label: "모두 보기" },
+    { value: "SCRIM", label: "스크림만 보기" },
+    ...teams.map((team) => ({ value: `TEAM:${team}`, label: team })),
+  ];
+  container.replaceChildren();
+  filters.forEach(({ value, label }) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `draft-history-filter${draftHistoryFilter === value ? " active" : ""}`;
+    button.dataset.draftHistoryFilter = value;
+    button.setAttribute("aria-pressed", String(draftHistoryFilter === value));
+    button.textContent = label;
+    container.appendChild(button);
+  });
+}
+
+function renderDraftHistory() {
+  const container = $("draft-history-groups");
+  renderDraftHistoryFilters();
+  const selectedTeam = draftHistoryFilter.startsWith("TEAM:") ? draftHistoryFilter.slice(5) : "";
+  const isFlatView = draftHistoryGameOneOnly || draftHistoryPickFilter !== "ALL";
+  $("draft-history-game-one-filter").classList.toggle("active", draftHistoryGameOneOnly);
+  $("draft-history-game-one-filter").setAttribute("aria-pressed", String(draftHistoryGameOneOnly));
+  $("draft-history-first-pick-filter").classList.toggle("active", draftHistoryPickFilter === "FIRST");
+  $("draft-history-first-pick-filter").setAttribute("aria-pressed", String(draftHistoryPickFilter === "FIRST"));
+  $("draft-history-second-pick-filter").classList.toggle("active", draftHistoryPickFilter === "SECOND");
+  $("draft-history-second-pick-filter").setAttribute("aria-pressed", String(draftHistoryPickFilter === "SECOND"));
+  const allRecords = [...state.records, ...makeLckcArchiveRecords()];
+  const records = allRecords
+    .filter((record) => {
+      if (draftHistoryFilter === "SCRIM" && (record.source === "LCKC" || (record.matchType || "스크림") !== "스크림")) return false;
+      if (selectedTeam && (record.source !== "LCKC" || (record.blueTeamName !== selectedTeam && record.redTeamName !== selectedTeam))) return false;
+      if (draftHistoryGameOneOnly && Number(record.gameNumber || 1) !== 1) return false;
+      if (draftHistoryPickFilter !== "ALL"
+        && (pickRoleForTeam(record, selectedTeam) === "선픽") !== (draftHistoryPickFilter === "FIRST")) return false;
+      return true;
+    })
+    .sort((a, b) => (b.date || "").localeCompare(a.date || "")
+      || (isFlatView
+        ? (b.matchDateTime || b.savedAt || "").localeCompare(a.matchDateTime || a.savedAt || "")
+          || Number(b.gameNumber || 1) - Number(a.gameNumber || 1)
+        : (a.matchDateTime || a.savedAt || "").localeCompare(b.matchDateTime || b.savedAt || "")
+          || Number(a.gameNumber || 1) - Number(b.gameNumber || 1)));
+  const visibleRecords = records.slice(0, draftHistoryVisibleCount);
+  const grouped = new Map();
+  if (!isFlatView) {
+    visibleRecords.forEach((record) => {
+      const date = record.date || "날짜 없음";
+      if (!grouped.has(date)) grouped.set(date, []);
+      grouped.get(date).push(record);
+    });
+  }
+  container.replaceChildren();
+  $("draft-history-total").textContent = `${records.length}세트`;
+  $("draft-history-empty").hidden = records.length > 0;
+  $("draft-history-empty").querySelector("strong").textContent = selectedTeam && !records.length
+    ? "선택한 팀의 LCK CL 밴픽 기록이 없습니다."
+    : draftHistoryFilter === "SCRIM" && !records.length
+      ? "저장된 스크림 밴픽 기록이 없습니다."
+      : "아직 저장된 밴픽 기록이 없습니다.";
+  $("draft-history-load-more-wrap").hidden = visibleRecords.length >= records.length;
+  $("draft-history-load-more").textContent = `더 보기 (${visibleRecords.length} / ${records.length})`;
+  if (isFlatView) {
+    const cards = document.createElement("div");
+    cards.className = "draft-history-cards draft-history-flat";
+    visibleRecords.forEach((record) => cards.appendChild(makeDraftArchiveCard(record, true)));
+    container.appendChild(cards);
+  }
+  for (const [date, dateRecords] of grouped) {
+    const group = document.createElement("section");
+    group.className = "draft-history-day";
+    const dateLabel = document.createElement("div");
+    dateLabel.className = "draft-history-date";
+    const dateText = document.createElement("span");
+    dateText.textContent = date.replace(/-/g, "\n");
+    const patches = [...new Set(dateRecords.map((record) => record.patchVersion).filter(Boolean))];
+    const patchText = document.createElement("small");
+    patchText.className = "draft-history-patch";
+    patchText.textContent = patches.join(" · ") || "패치 미상";
+    dateLabel.append(dateText, patchText);
+    const cards = document.createElement("div");
+    cards.className = "draft-history-cards";
+    dateRecords.forEach((record) => cards.appendChild(makeDraftArchiveCard(record)));
+    group.append(dateLabel, cards);
+    container.appendChild(group);
+  }
+}
+
+function makeDraftArchiveCard(record, showDatePatch = false) {
+  const card = document.createElement("article");
+  card.className = "draft-archive-card";
+  const blueName = record.blueTeamName || (teamSide(record, record.ourTeam) === "BLUE" ? record.ourTeam : record.opponentTeam) || "블루팀";
+  const redName = record.redTeamName || (teamSide(record, record.ourTeam) === "RED" ? record.ourTeam : record.opponentTeam) || "레드팀";
+  const blueResult = record.result === "미정" ? "미정" : outcomeForTeam(record, blueName);
+  const redResult = record.result === "미정" ? "미정" : outcomeForTeam(record, redName);
+  const firstPickSide = bluePickRole(record) === "선픽" ? "BLUE" : "RED";
+  const secondPickSide = firstPickSide === "BLUE" ? "RED" : "BLUE";
+  const teams = {
+    BLUE: { name: blueName, result: blueResult },
+    RED: { name: redName, result: redResult },
+  };
+  const header = document.createElement("header");
+  header.className = "draft-archive-header";
+  const firstPickTeam = makeDraftArchiveTeam(teams[firstPickSide].name, firstPickSide, teams[firstPickSide].result, "선픽");
+  const center = document.createElement("div");
+  center.className = "draft-archive-center";
+  const game = document.createElement("strong");
+  game.textContent = `GAME ${record.gameNumber || 1}`;
+  const versus = document.createElement("span");
+  versus.textContent = "VS";
+  center.append(game, versus);
+  const secondPickTeam = makeDraftArchiveTeam(teams[secondPickSide].name, secondPickSide, teams[secondPickSide].result, "후픽");
+  header.append(firstPickTeam, center, secondPickTeam);
+  if (showDatePatch) {
+    const datePatch = document.createElement("div");
+    datePatch.className = "draft-archive-date-patch";
+    const date = document.createElement("span");
+    date.textContent = record.date || "날짜 없음";
+    const patch = document.createElement("small");
+    patch.textContent = record.patchVersion || "패치 미상";
+    datePatch.append(date, patch);
+    header.appendChild(datePatch);
+  }
+  const table = document.createElement("table");
+  table.className = "draft-archive-table";
+  const body = document.createElement("tbody");
+  const order = draftOrderForRecord(record);
+  const phases = [
+    { kind: "BAN", start: 0, end: 6 },
+    { kind: "PICK", start: 6, end: 12 },
+    { kind: "BAN", start: 12, end: 16 },
+    { kind: "PICK", start: 16, end: 20 },
+  ];
+  phases.forEach(({ kind, start, end }, phaseIndex) => {
+    const bySide = { BLUE: [], RED: [] };
+    for (let index = start; index < end; index += 1) {
+      const action = order[index];
+      bySide[action.team].push({ entry: record.actions?.[index] });
+    }
+    const rowCount = Math.max(bySide.BLUE.length, bySide.RED.length);
+    for (let index = 0; index < rowCount; index += 1) {
+      const row = document.createElement("tr");
+      row.className = `${kind === "BAN" ? "draft-archive-ban" : "draft-archive-pick"}${phaseIndex && index === 0 ? " draft-archive-phase-start" : ""}`;
+      const firstSeparator = kind === "PICK" && (
+        (phaseIndex === 1 && index === 0)
+      );
+      const secondSeparator = kind === "PICK" && (
+        (phaseIndex === 1 && index === 1)
+        || (phaseIndex === 3 && index === 0)
+      );
+      const firstCell = makeDraftArchiveChampionCell(bySide[firstPickSide][index], kind, index, firstPickSide, "first-pick");
+      const secondCell = makeDraftArchiveChampionCell(bySide[secondPickSide][index], kind, index, secondPickSide, "second-pick");
+      firstCell.classList.toggle("draft-archive-separator-after", firstSeparator);
+      secondCell.classList.toggle("draft-archive-separator-after", secondSeparator);
+      row.append(
+        firstCell,
+        makeDraftArchiveTypeCell(kind),
+        secondCell,
+      );
+      body.appendChild(row);
+    }
+  });
+  table.appendChild(body);
+  card.append(header, table);
+  return card;
+}
+
+function makeDraftArchiveTeam(name, side, result, pickRole) {
+  const team = document.createElement("div");
+  team.className = `draft-archive-team ${side.toLowerCase()} ${pickRole === "선픽" ? "first-pick" : "second-pick"}`;
+  const sideLabel = document.createElement("span");
+  sideLabel.textContent = `${side} · ${pickRole}`;
+  const teamNameNode = document.createElement("strong");
+  teamNameNode.textContent = name || `${side}팀`;
+  teamNameNode.title = teamNameNode.textContent;
+  team.append(sideLabel, teamNameNode, makeResultBadge(result));
+  return team;
+}
+
+function makeDraftArchiveTypeCell(kind) {
+  const cell = document.createElement("td");
+  cell.className = `draft-archive-type ${kind.toLowerCase()}`;
+  cell.textContent = kind === "BAN" ? "밴" : "픽";
+  return cell;
+}
+
+function makeDraftArchiveChampionCell(slot, kind, pickIndex, side, pickRole) {
+  const cell = document.createElement("td");
+  cell.className = `draft-archive-champion ${side.toLowerCase()} ${pickRole}`;
+  if (!slot?.entry) {
+    cell.textContent = "—";
+    return cell;
+  }
+  const { entry } = slot;
+  if (entry.noBan) {
+    cell.textContent = "노밴";
+    return cell;
+  }
+  const champion = championById(entry.id);
+  if (!champion) {
+    cell.textContent = entry.id || "—";
+    return cell;
+  }
+  const image = document.createElement("img");
+  image.src = `https://ddragon.leagueoflegends.com/cdn/${championVersion}/img/champion/${champion.image.full}`;
+  image.alt = "";
+  image.loading = "lazy";
+  const name = document.createElement("span");
+  name.className = "draft-archive-champion-name";
+  name.textContent = champion.name;
+  if (pickRole === "first-pick") cell.append(name, image);
+  else cell.append(image, name);
+  return cell;
+}
+
+function deleteHistoryRecord(recordId) {
+  const index = state.records.findIndex((record) => record.id === recordId);
+  if (index < 0) {
+    showToast("삭제할 세트 기록을 찾지 못했습니다.", "error");
+    return;
+  }
+  const [record] = state.records.splice(index, 1);
+  const previousUndo = [...state.historyUndo];
+  state.historyUndo = [...previousUndo, { record, index }].slice(-50);
+  if (!persistState()) {
+    state.records.splice(index, 0, record);
+    state.historyUndo = previousUndo;
+    return;
+  }
+  renderHistory();
+  renderDraftHistory();
+  const sheetsNote = record.sheetsSynced ? " Google Sheets에 저장된 행은 유지됩니다." : "";
+  showToast(`GAME ${record.gameNumber || 1} 브라우저 기록을 삭제했습니다. 되돌리기 버튼으로 복원할 수 있습니다.${sheetsNote}`);
+}
+
+function undoHistoryDelete() {
+  const deleted = state.historyUndo[state.historyUndo.length - 1];
+  if (!deleted) return;
+  const { record, index } = deleted;
+  if (state.records.some((saved) => saved.id === record.id)) {
+    showToast("이 기록은 이미 복원되어 있습니다.", "error");
+    return;
+  }
+  const previousRecords = [...state.records];
+  state.historyUndo = state.historyUndo.slice(0, -1);
+  state.records.splice(Math.min(index, state.records.length), 0, record);
+  if (!persistState()) {
+    state.records = previousRecords;
+    state.historyUndo = [...state.historyUndo, deleted].slice(-50);
+    return;
+  }
+  renderHistory();
+  renderDraftHistory();
+  showToast(`GAME ${record.gameNumber || 1} 기록을 복원했습니다.`);
+}
+
+function formatDateKey(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function groupHistoryRecords(records) {
+  const groups = new Map();
+  records.forEach((record) => {
+    const matchType = record.matchType || "스크림";
+    const gameNumber = Math.max(1, Number(record.gameNumber) || 1);
+    const matchNumber = matchType === "스크림" ? Math.floor((gameNumber - 1) / 3) + 1 : 1;
+    const seriesKey = record.seriesId
+      ? `series:${record.seriesId}`
+      : `legacy:${JSON.stringify([record.date || "", matchType, record.ourTeam || "", record.opponentTeam || ""])}`;
+    const key = `${seriesKey}:match:${matchNumber}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(record);
+  });
+  return [...groups.values()].map((group) => {
+    const sortedRecords = group.sort((a, b) => Number(a.gameNumber || 1) - Number(b.gameNumber || 1) || (a.savedAt || "").localeCompare(b.savedAt || ""));
+    const latestRecord = sortedRecords.reduce((latest, record) => (record.savedAt || "") > (latest.savedAt || "") ? record : latest, sortedRecords[0]);
+    return {
+      records: sortedRecords,
+      date: latestRecord.date || "",
+      patchVersion: latestRecord.patchVersion || "",
+      opponentTeam: latestRecord.opponentTeam || "상대 팀",
+      savedAt: latestRecord.savedAt || "",
+    };
+  }).sort((a, b) => b.date.localeCompare(a.date) || b.savedAt.localeCompare(a.savedAt));
+}
+
+function getSetStats(records) {
+  const wins = records.filter((record) => record.result === "승").length;
+  const losses = records.filter((record) => record.result === "패").length;
+  const draws = records.filter((record) => record.result === "무").length;
+  return { wins, losses, draws };
+}
+
+function matchOutcome(records) {
+  const { wins, losses, draws } = getSetStats(records);
+  if (!wins && !losses && !draws) return "미정";
+  if (wins > losses) return "승";
+  if (losses > wins) return "패";
+  return "무";
+}
+
+function formatMatchScore(records) {
+  const { wins, losses, draws } = getSetStats(records);
+  if (!wins && !losses && !draws) return "미정";
+  return `${wins}승 ${losses}패${draws ? ` ${draws}무` : ""}`;
+}
+
+function getMatchStats(matches) {
+  const outcomes = matches.map((match) => matchOutcome(match.records));
+  return {
+    wins: outcomes.filter((outcome) => outcome === "승").length,
+    losses: outcomes.filter((outcome) => outcome === "패").length,
+    draws: outcomes.filter((outcome) => outcome === "무").length,
+  };
+}
+
+function formatHistoryStats(stats) {
+  return `${stats.wins}승 ${stats.losses}패 ${stats.draws}무<small>승률 ${calculateWinRate(stats.wins, stats.losses)}%</small>`;
+}
+
+function makeResultBadge(result, label) {
+  const badge = document.createElement("span");
+  const classes = { 승: "win", 패: "loss", 무: "draw" };
+  const labels = { 승: "승", 패: "패", 무: "무" };
+  badge.className = `result-badge ${classes[result] || "pending"}`;
+  badge.textContent = label || labels[result] || "미정";
+  return badge;
+}
+
+function makeSeriesDetails(records) {
+  const details = document.createElement("div");
+  details.className = "series-records";
+  records.forEach((record) => {
+    const item = document.createElement("section");
+    item.className = "series-record";
+    const header = document.createElement("div");
+    header.className = "series-record-header";
+    const title = document.createElement("strong");
+    title.textContent = `GAME ${record.gameNumber || 1}`;
+    header.append(title, makeResultBadge(record.result));
+    const draftSummary = document.createElement("p");
+    draftSummary.textContent = `픽: ${formatActionList(record, "PICK")} · 밴: ${formatActionList(record, "BAN")}`;
+    const controls = document.createElement("div");
+    controls.className = "series-record-controls";
+    const detail = makeRecordDetails(record);
+    detail.hidden = true;
+    const detailButton = document.createElement("button");
+    detailButton.className = "sync-button";
+    detailButton.textContent = "밴픽 보기";
+    detailButton.setAttribute("aria-expanded", "false");
+    detailButton.addEventListener("click", () => {
+      detail.hidden = !detail.hidden;
+      detailButton.textContent = detail.hidden ? "밴픽 보기" : "밴픽 닫기";
+      detailButton.setAttribute("aria-expanded", String(!detail.hidden));
+    });
+    controls.appendChild(detailButton);
+    if (record.sheetsSynced) {
+      const synced = document.createElement("span");
+      synced.className = "sync-state synced";
+      synced.textContent = "✓ Sheets 저장됨";
+      controls.appendChild(synced);
+    } else {
+      const syncButton = document.createElement("button");
+      syncButton.className = "sync-button";
+      syncButton.textContent = "Sheets에 저장";
+      syncButton.addEventListener("click", () => {
+        if (!githubUser) {
+          showToast("먼저 GitHub 팀 로그인을 해 주세요.", "error");
+          return;
+        }
+        connectGoogleAndSync(record.id);
+      });
+      controls.appendChild(syncButton);
+    }
+    item.append(header, draftSummary, controls, detail);
+    details.appendChild(item);
+  });
+  return details;
+}
+
+function makeRecordDetails(record) {
+  const details = document.createElement("div");
+  details.className = "record-details";
+  const order = draftOrderForRecord(record);
+  order.forEach((action, index) => {
+    const entry = record.actions?.[index];
+    if (!entry) return;
+    const item = document.createElement("span");
+    const champion = entry.noBan ? "노밴" : championById(entry.id)?.name || entry.id;
+    item.textContent = `${index + 1}. ${action.team === "BLUE" ? record.blueTeamName || "블루팀" : record.redTeamName || "레드팀"} ${action.kind === "BAN" ? "밴" : "픽"} · ${champion}`;
+    details.appendChild(item);
+  });
+  if (!details.childElementCount) details.textContent = "저장된 밴픽이 없습니다.";
+  return details;
+}
+
+function draftOrderForRecord(record) {
+  const blueFirst = bluePickRole(record) === "선픽";
+  const first = blueFirst ? "BLUE" : "RED";
+  const second = first === "BLUE" ? "RED" : "BLUE";
+  return DRAFT_SEQUENCE.map(({ kind, team }) => ({ kind, team: team === "FIRST" ? first : second }));
+}
+
+function statCard(label, value) {
+  const card = document.createElement("div");
+  card.className = "stat-card";
+  const title = document.createElement("div");
+  title.className = "stat-card-label";
+  title.textContent = label;
+  const number = document.createElement("div");
+  number.className = "stat-card-value";
+  if (typeof value === "number") number.textContent = String(value);
+  else number.innerHTML = value;
+  card.append(title, number);
+  return card.outerHTML;
+}
+
+function calculateWinRate(wins, losses) {
+  const resolved = wins + losses;
+  return resolved ? Math.round(wins / resolved * 100) : 0;
+}
+
+function createPatchOption(value, labelText, checked, onChange) {
+  const label = document.createElement("label");
+  label.className = "champion-rate-patch-option";
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.value = value;
+  checkbox.checked = checked;
+  checkbox.setAttribute("aria-label", value === "ALL" ? "전체 패치" : `${value} 패치`);
+  checkbox.addEventListener("change", () => onChange(checkbox.checked));
+  const text = document.createElement("span");
+  text.textContent = labelText;
+  label.append(checkbox, text);
+  return label;
+}
+
+function renderStats() {
+  const content = $("stats-content");
+  const teamFilter = $("stats-team-filter");
+  const selectedTeam = teamFilter.value || "ALL";
+  const allRecords = [...state.records, ...makeLckcArchiveRecords()];
+  const availableLeagues = CHAMPION_RATE_LEAGUES;
+  if (!statsLeagues) statsLeagues = new Set(availableLeagues);
+  const selectedLeagues = availableLeagues.filter((league) => statsLeagues.has(league));
+  const allLeaguesSelected = selectedLeagues.length === availableLeagues.length;
+  const leagueKey = selectedLeagues.join("|");
+  const leagueRecords = allRecords.filter((record) => allLeaguesSelected || statsLeagues.has(recordLeague(record)));
+  const patches = [...new Set(leagueRecords.map((record) => record.patchVersion).filter(Boolean))]
+    .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+  const recentPatches = patches.slice(0, 5);
+  const otherPatches = patches.slice(5);
+  if (!statsPatches || statsPatchLeagueKey !== leagueKey) {
+    statsPatches = new Set(recentPatches);
+    statsPatchLeagueKey = leagueKey;
+  } else {
+    statsPatches = new Set(patches.filter((patch) => statsPatches.has(patch)));
+  }
+  const allPatchesSelected = patches.every((patch) => statsPatches.has(patch));
+  const recentPatchList = $("stats-patch-list");
+  const otherPatchList = $("stats-other-patch-list");
+  const otherPatchesButton = $("stats-other-patches");
+  const leagueFilters = $("stats-league-filter");
+  leagueFilters.replaceChildren();
+  [
+    { value: "ALL", label: "전체" },
+    ...availableLeagues.map((league) => ({ value: league, label: league })),
+  ].forEach(({ value, label }) => {
+    const active = value === "ALL" ? allLeaguesSelected : statsLeagues.has(value);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `champion-rate-league-button${active ? " active" : ""}`;
+    button.dataset.statsLeague = value;
+    button.setAttribute("aria-pressed", String(active));
+    button.textContent = label;
+    leagueFilters.appendChild(button);
+  });
+  recentPatchList.replaceChildren(createPatchOption("ALL", "전체", allPatchesSelected, (checked) => {
+    statsPatches = new Set(checked ? patches : []);
+    renderStats();
+  }));
+  recentPatches.forEach((patch) => {
+    recentPatchList.appendChild(createPatchOption(patch, patch, statsPatches.has(patch), (checked) => {
+      if (checked) statsPatches.add(patch);
+      else statsPatches.delete(patch);
+      renderStats();
+    }));
+  });
+  if (recentPatches.length) {
+    const trailingGroup = document.createElement("span");
+    trailingGroup.className = "champion-rate-patch-trailing";
+    trailingGroup.append(recentPatchList.lastElementChild, otherPatchesButton);
+    recentPatchList.appendChild(trailingGroup);
+  } else {
+    recentPatchList.appendChild(otherPatchesButton);
+  }
+  otherPatchList.replaceChildren(...otherPatches.map((patch) => createPatchOption(patch, patch, statsPatches.has(patch), (checked) => {
+    if (checked) statsPatches.add(patch);
+    else statsPatches.delete(patch);
+    renderStats();
+  })));
+  otherPatchesButton.hidden = otherPatches.length === 0;
+  otherPatchesButton.textContent = statsOtherPatchesOpen ? "그 외 패치 접기" : `그 외 패치 (${otherPatches.length})`;
+  otherPatchesButton.setAttribute("aria-expanded", String(statsOtherPatchesOpen));
+  otherPatchList.hidden = !statsOtherPatchesOpen;
+  const teams = [...new Set(leagueRecords.flatMap((record) => [
+    record.blueTeamName || record.ourTeam,
+    record.redTeamName || record.opponentTeam,
+  ]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko"));
+  teamFilter.replaceChildren(new Option("전체 팀", "ALL"), ...teams.map((team) => new Option(team, team)));
+  teamFilter.value = teams.includes(selectedTeam) || selectedTeam === "ALL" ? selectedTeam : "ALL";
+  const filtered = leagueRecords.filter((record) => {
+    const blueTeam = record.blueTeamName || (teamSide(record, record.ourTeam) === "BLUE" ? record.ourTeam : record.opponentTeam);
+    const redTeam = record.redTeamName || (blueTeam === record.ourTeam ? record.opponentTeam : record.ourTeam);
+    if (selectedTeam !== "ALL" && selectedTeam !== blueTeam && selectedTeam !== redTeam) return false;
+    if (!allPatchesSelected && !statsPatches.has(record.patchVersion)) return false;
+    if ($("stats-game-filter").value === "1" && !isMatchOpeningGame(record.gameNumber)) return false;
+    if ($("stats-type-filter").value !== "ALL" && ($("stats-type-filter").value !== (record.matchType || "스크림"))) return false;
+    const focusTeam = selectedTeam === "ALL"
+      ? record.source === "LCKC" ? record.blueTeamName : record.ourTeam
+      : selectedTeam;
+    if ($("stats-pick-filter").value !== "ALL" && teamPickRole(record, focusTeam) !== $("stats-pick-filter").value) return false;
+    if ($("stats-side-filter").value !== "ALL" && teamSide(record, focusTeam) !== $("stats-side-filter").value) return false;
+    return true;
+  });
+  const records = filtered.map((record) => ({
+    record,
+    team: selectedTeam === "ALL"
+      ? record.source === "LCKC" ? record.blueTeamName : record.ourTeam
+      : selectedTeam,
+  }));
+  const outcomes = records.map(({ record, team }) => outcomeForTeam(record, team)).filter(Boolean);
+  const wins = outcomes.filter((result) => result === "승").length;
+  const losses = outcomes.filter((result) => result === "패").length;
+  const winRate = calculateWinRate(wins, losses);
+  const cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() - 6);
+  const cutoffDate = `${cutoff.getFullYear()}-${String(cutoff.getMonth() + 1).padStart(2, "0")}-${String(cutoff.getDate()).padStart(2, "0")}`;
+  const recent = records.filter(({ record }) => record.date >= cutoffDate).map(({ record, team }) => outcomeForTeam(record, team)).filter(Boolean);
+  const recentWins = recent.filter((result) => result === "승").length;
+  const recentLosses = recent.filter((result) => result === "패").length;
+
+  const kpis = document.createElement("div");
+  kpis.className = "stats-kpis";
+  kpis.innerHTML = [
+    statCard("필터 세트", records.length),
+    statCard("승률", `${winRate}<small>%</small>`),
+    statCard("전체 전적", `${wins}<small>승 · ${losses} 패</small>`),
+    statCard("최근 7일", `${recentWins}<small>승 · ${recentLosses} 패</small>`),
+  ].join("");
+  content.replaceChildren(kpis);
+  if (!records.length) {
+    const empty = document.createElement("section");
+    empty.className = "panel empty-state stats-empty";
+    empty.innerHTML = '<span class="empty-state-icon">⌁</span><strong>조건에 맞는 밴픽 기록이 없습니다.</strong><span>필터를 바꾸거나 밴픽 보드에서 기록을 저장해 주세요.</span><button class="button button-outline" data-go-draft>밴픽 시작하기</button>';
+    content.appendChild(empty);
+    return;
+  }
+
+  const ownBans = new Map();
+  const receivedBans = new Map();
+  const firstPickLanes = new Map();
+  const secondPickLanes = new Map();
+  const topThreeLanes = new Map();
+  const firstVsSecond = new Map();
+  const sideResults = new Map([["블루 승", 0], ["블루 패", 0], ["레드 승", 0], ["레드 패", 0]]);
+  records.forEach(({ record, team }) => {
+    const side = teamSide(record, team);
+    if (!side) return;
+    const oppositeSide = side === "BLUE" ? "RED" : "BLUE";
+    const actions = Array.isArray(record.actions) ? record.actions : [];
+    const teamPicks = actions.filter((entry) => entry?.kind === "PICK" && entry.team === side);
+    const bansFor = (actionSide) => actions.filter((entry) => entry?.kind === "BAN" && !entry.noBan && entry.team === actionSide).slice(0, 3);
+    bansFor(side).forEach((entry) => addCount(ownBans, championById(entry.id)?.name || entry.id));
+    bansFor(oppositeSide).forEach((entry) => addCount(receivedBans, championById(entry.id)?.name || entry.id));
+    const role = teamPickRole(record, team);
+    teamPicks.forEach((entry) => addCount(firstVsSecond, `${laneLabel(entry)} · ${role}`));
+    teamPicks.slice(0, 3).forEach((entry, index) => {
+      const lane = laneLabel(entry);
+      addCount(topThreeLanes, `${index + 1}픽 · ${lane}`);
+    });
+    if (role === "선픽" && teamPicks[0]) addCount(firstPickLanes, laneLabel(teamPicks[0]));
+    if (role === "후픽") teamPicks.slice(0, 2).forEach((entry) => addCount(secondPickLanes, laneLabel(entry)));
+    const outcome = outcomeForTeam(record, team);
+    if (outcome) addCount(sideResults, `${side === "BLUE" ? "블루" : "레드"} ${outcome}`);
+  });
+
+  const panels = document.createElement("div");
+  panels.className = "stats-grid";
+  panels.append(
+    makeBarPanel("OWN BANS · FIRST 3", "주로 하는 1~3밴", ownBans),
+    makeBarPanel("BANS AGAINST · FIRST 3", "주로 당하는 1~3밴", receivedBans),
+    makeBarPanel("FIRST PICK", "선픽일 때 1픽 포지션", firstPickLanes),
+    makeBarPanel("SECOND PICK", "후픽일 때 1·2픽 포지션", secondPickLanes),
+    makeBarPanel("PICK POSITIONS · FIRST 3", "1~3픽 포지션 빈도", topThreeLanes),
+    makeBarPanel("POSITION · PICK ROLE", "포지션별 선픽·후픽 선호도", firstVsSecond),
+    makeBarPanel("SIDE RECORD", "진영별 승패", sideResults),
+  );
+  content.appendChild(panels);
+  const recordPanel = document.createElement("section");
+  recordPanel.className = "panel analysis-records";
+  const heading = document.createElement("h2");
+  heading.textContent = `밴픽 기록 보기 · ${allLeaguesSelected ? "전체 리그" : selectedLeagues.join(" · ") || "리그 미선택"}`;
+  recordPanel.appendChild(heading);
+  records.forEach(({ record }) => {
+    const item = document.createElement("details");
+    item.className = "analysis-record";
+    const summary = document.createElement("summary");
+    summary.textContent = `${record.date || "날짜 없음"} · ${record.league || (record.source === "LCKC" ? "LCK CL" : record.matchType || "스크림")} · GAME ${record.gameNumber || 1} · ${record.ourTeam || "우리 팀"} vs ${record.opponentTeam || "상대 팀"}`;
+    item.append(summary, makeRecordDetails(record));
+    recordPanel.appendChild(item);
+  });
+  content.appendChild(recordPanel);
+}
+
+function recordLeague(record) {
+  if (record.league) return record.league;
+  if (record.source === "LCKC") return "LCK CL";
+  return record.matchType === "스크림" || !record.source ? KRX_CL_SCRIM_LEAGUE : "";
+}
+
+function makeKrxScrimChampionRows() {
+  const lanePositions = { TOP: "top", JUNGLE: "jng", MID: "mid", ADC: "adc", SUPPORT: "sup" };
+  return state.records
+    .filter((record) => recordLeague(record) === KRX_CL_SCRIM_LEAGUE)
+    .flatMap((record) => {
+      const picks = (Array.isArray(record.actions) ? record.actions : [])
+        .filter((entry) => entry?.kind === "PICK" && entry.id && entry.team);
+      return picks.flatMap((entry) => {
+        const position = lanePositions[entry.lane];
+        const team = entry.team === "BLUE"
+          ? record.blueTeamName || record.ourTeam
+          : record.redTeamName || record.opponentTeam;
+        const outcome = outcomeForTeam(record, team);
+        if (!position || !team || !outcome) return [];
+        const opponent = picks.find((pick) => pick.team !== entry.team && pick.lane === entry.lane);
+        const pickRole = teamPickRole(record, team);
+        return [{
+          id: record.id,
+          game: Number(record.gameNumber) || 1,
+          league: KRX_CL_SCRIM_LEAGUE,
+          patch: record.patchVersion,
+          position,
+          champion: entry.id,
+          opponentChampion: opponent?.id || "",
+          pickRole: pickRole === "선픽" ? "FIRST" : pickRole === "후픽" ? "SECOND" : "",
+          won: outcome === "승",
+          hasPlayerStats: false,
+        }];
+      });
+    });
+}
+
+function getChampionRateSourceRows() {
+  const playerRows = Array.isArray(window.LCKC2026_PLAYER_DATA) ? window.LCKC2026_PLAYER_DATA : [];
+  return [...playerRows, ...makeKrxScrimChampionRows()];
+}
+
+function getAvailableChampionRateLeagues(sourceRows) {
+  return CHAMPION_RATE_LEAGUES.filter((league) => league === KRX_CL_SCRIM_LEAGUE
+    || sourceRows.some((row) => row.league === league));
+}
+
+function renderChampionRates() {
+  const board = $("champion-rate-board");
+  const total = $("champion-rate-total");
+  const sourceRows = getChampionRateSourceRows();
+  const availableLeagues = getAvailableChampionRateLeagues(sourceRows);
+  if (!championRateLeagues) championRateLeagues = new Set(availableLeagues);
+  else championRateLeagues = new Set(availableLeagues.filter((league) => championRateLeagues.has(league)));
+  const leagueFilters = $("champion-rate-leagues");
+  leagueFilters.replaceChildren();
+  [
+    { value: "ALL", label: "전체" },
+    ...availableLeagues.map((league) => ({ value: league, label: league })),
+  ].forEach(({ value, label }) => {
+    const button = document.createElement("button");
+    const active = value === "ALL"
+      ? championRateLeagues.size === availableLeagues.length
+      : championRateLeagues.has(value);
+    button.type = "button";
+    button.className = `champion-rate-league-button${active ? " active" : ""}`;
+    button.dataset.championRateLeague = value;
+    button.setAttribute("aria-pressed", String(active));
+    button.textContent = label;
+    leagueFilters.appendChild(button);
+  });
+  const selectedLeagues = availableLeagues.filter((league) => championRateLeagues.has(league));
+  const leagueKey = selectedLeagues.join("|");
+  const patches = [...new Set(sourceRows.filter((row) => championRateLeagues.has(row.league)).map((row) => row.patch).filter(Boolean))]
+    .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+  if (!championRatePatches || championRatePatchLeagueKey !== leagueKey) {
+    championRatePatches = new Set(patches.slice(0, 5));
+    championRatePatchLeagueKey = leagueKey;
+  } else {
+    championRatePatches = new Set(patches.filter((patch) => championRatePatches.has(patch)));
+  }
+  const recentPatchList = $("champion-rate-patch-list");
+  const otherPatchList = $("champion-rate-other-patch-list");
+  const otherPatchesButton = $("champion-rate-other-patches");
+  const recentPatches = patches.slice(0, 5);
+  const otherPatches = patches.slice(5);
+  recentPatchList.replaceChildren(createPatchOption("ALL", "전체", patches.every((patch) => championRatePatches.has(patch)), (checked) => {
+    championRatePatches = new Set(checked ? patches : []);
+    renderChampionRates();
+  }));
+  recentPatches.forEach((patch) => {
+    recentPatchList.appendChild(createPatchOption(patch, patch, championRatePatches.has(patch), (checked) => {
+      if (checked) championRatePatches.add(patch);
+      else championRatePatches.delete(patch);
+      renderChampionRates();
+    }));
+  });
+  if (recentPatches.length) {
+    const trailingGroup = document.createElement("span");
+    trailingGroup.className = "champion-rate-patch-trailing";
+    trailingGroup.append(recentPatchList.lastElementChild, otherPatchesButton);
+    recentPatchList.appendChild(trailingGroup);
+  } else {
+    recentPatchList.appendChild(otherPatchesButton);
+  }
+  otherPatchList.replaceChildren(...otherPatches.map((patch) => createPatchOption(patch, patch, championRatePatches.has(patch), (checked) => {
+    if (checked) championRatePatches.add(patch);
+    else championRatePatches.delete(patch);
+    renderChampionRates();
+  })));
+  otherPatchesButton.hidden = otherPatches.length === 0;
+  otherPatchesButton.textContent = championRateOtherPatchesOpen ? "그 외 패치 접기" : `그 외 패치 (${otherPatches.length})`;
+  otherPatchesButton.setAttribute("aria-expanded", String(championRateOtherPatchesOpen));
+  otherPatchList.hidden = !championRateOtherPatchesOpen;
+
+  const allPatchesSelected = patches.every((patch) => championRatePatches.has(patch));
+  const filtered = sourceRows.filter((row) => championRateLeagues.has(row.league)
+    && (allPatchesSelected || championRatePatches.has(row.patch))
+    && ($("champion-rate-game-filter").value !== "1" || isMatchOpeningGame(row.game ?? row.gameNumber)));
+  const gameCount = new Set(filtered.map((row) => row.id)).size;
+  total.textContent = `${gameCount.toLocaleString("ko-KR")}경기 · ${filtered.length.toLocaleString("ko-KR")} 포지션 기록`;
+  document.querySelectorAll("[data-champion-rate-pick]").forEach((button) => {
+    const active = button.dataset.championRatePick === championRatePickFilter;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+  board.replaceChildren();
+
+  if (!sourceRows.length) {
+    const empty = document.createElement("section");
+    empty.className = "panel empty-state champion-rate-empty";
+    const icon = document.createElement("span");
+    icon.className = "empty-state-icon";
+    icon.textContent = "⌁";
+    const heading = document.createElement("strong");
+    heading.textContent = "OE 선수별 데이터를 찾을 수 없습니다.";
+    const message = document.createElement("span");
+    message.textContent = "scripts/import-lckc-csv.ps1로 OE 선수 기록 파일을 생성해 주세요.";
+    empty.append(icon, heading, message);
+    board.appendChild(empty);
+    return;
+  }
+
+  const searchTerms = $("champion-rate-search").value.trim().toLocaleLowerCase("ko").split(/\s+/).filter(Boolean);
+  const compoundInitials = { "ㄳ": "ㄱㅅ", "ㄵ": "ㄴㅈ", "ㄶ": "ㄴㅎ", "ㄺ": "ㄹㄱ", "ㄻ": "ㄹㅁ", "ㄼ": "ㄹㅂ", "ㄽ": "ㄹㅅ", "ㄾ": "ㄹㅌ", "ㄿ": "ㄹㅍ", "ㅀ": "ㄹㅎ", "ㅄ": "ㅂㅅ" };
+  const normalizeInitials = (value) => [...value].map((character) => compoundInitials[character] || character).join("");
+  const initialFor = (value) => [...value.replace(/\s/g, "")].map((character) => {
+    const code = character.charCodeAt(0) - 44032;
+    return code >= 0 && code < 11172 ? "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"[Math.floor(code / 588)] : character;
+  }).join("");
+  const aggregates = new Map(LANES.map((lane) => [lane.id, new Map()]));
+  const laneForPosition = { top: "TOP", jng: "JUNGLE", jungle: "JUNGLE", mid: "MID", bot: "ADC", adc: "ADC", sup: "SUPPORT", support: "SUPPORT" };
+  filtered.forEach((row) => {
+    const lane = laneForPosition[String(row.position || "").toLowerCase()];
+    if (!lane || !row.champion) return;
+    const laneStats = aggregates.get(lane);
+    if (!laneStats.has(row.champion)) {
+      laneStats.set(row.champion, {
+        champion: row.champion,
+        games: 0,
+        wins: 0,
+        playerStatsGames: 0,
+        kills: 0,
+        deaths: 0,
+        assists: 0,
+        firstPickGames: 0,
+        firstPickWins: 0,
+        secondPickGames: 0,
+        secondPickWins: 0,
+        dpm: 0,
+        gpm: 0,
+        gd15: 0,
+        csd15: 0,
+        xpd15: 0,
+        matchups: new Map(),
+      });
+    }
+    const stats = laneStats.get(row.champion);
+    stats.games += 1;
+    stats.wins += row.won ? 1 : 0;
+    stats.playerStatsGames += row.hasPlayerStats === false ? 0 : 1;
+    if (row.pickRole === "FIRST") {
+      stats.firstPickGames += 1;
+      stats.firstPickWins += row.won ? 1 : 0;
+    } else if (row.pickRole === "SECOND") {
+      stats.secondPickGames += 1;
+      stats.secondPickWins += row.won ? 1 : 0;
+    }
+    ["kills", "deaths", "assists", "dpm", "gpm", "gd15", "csd15", "xpd15"].forEach((key) => {
+      stats[key] += Number(row[key]) || 0;
+    });
+    if (row.opponentChampion) {
+      if (!stats.matchups.has(row.opponentChampion)) {
+        stats.matchups.set(row.opponentChampion, {
+          games: 0,
+          wins: 0,
+          firstPickGames: 0,
+          firstPickWins: 0,
+          secondPickGames: 0,
+          secondPickWins: 0,
+        });
+      }
+      const matchup = stats.matchups.get(row.opponentChampion);
+      matchup.games += 1;
+      matchup.wins += row.won ? 1 : 0;
+      if (row.pickRole === "FIRST") {
+        matchup.firstPickGames += 1;
+        matchup.firstPickWins += row.won ? 1 : 0;
+      } else if (row.pickRole === "SECOND") {
+        matchup.secondPickGames += 1;
+        matchup.secondPickWins += row.won ? 1 : 0;
+      }
+    }
+  });
+
+  LANES.forEach((lane) => {
+    const panel = document.createElement("section");
+    panel.className = "panel champion-rate-column";
+    const heading = document.createElement("h2");
+    heading.textContent = `${lane.label} · ${lane.id}`;
+    panel.appendChild(heading);
+    const tableWrap = document.createElement("div");
+    tableWrap.className = "champion-rate-table-wrap";
+    const table = document.createElement("table");
+    table.className = "champion-rate-table";
+    const thead = document.createElement("thead");
+    const header = document.createElement("tr");
+    const selectedRoleLabel = championRatePickFilter === "ALL" ? "" : championRatePickFilter === "FIRST" ? "선픽 " : "후픽 ";
+    [ "챔피언", `${selectedRoleLabel}승률`, `${selectedRoleLabel}픽`, `${selectedRoleLabel}승·패` ].forEach((label) => {
+      const cell = document.createElement("th");
+      cell.textContent = label;
+      header.appendChild(cell);
+    });
+    thead.appendChild(header);
+    const tbody = document.createElement("tbody");
+    const rows = [...aggregates.get(lane.id).values()]
+      .filter((stats) => {
+        const roleGames = championRatePickFilter === "ALL"
+          ? stats.games
+          : championRatePickFilter === "FIRST" ? stats.firstPickGames : stats.secondPickGames;
+        if (!roleGames) return false;
+        if (!searchTerms.length) return true;
+        const champion = championById(stats.champion);
+        const name = champion?.name || stats.champion;
+        const normalizedName = name.replace(/\s/g, "").toLocaleLowerCase("ko");
+        const initials = initialFor(name);
+        return searchTerms.some((term) => normalizedName.includes(term.replace(/\s/g, ""))
+          || stats.champion.toLocaleLowerCase("en").includes(term)
+          || initials.includes(normalizeInitials(term)));
+      })
+      .sort((a, b) => {
+        const aGames = championRatePickFilter === "ALL" ? a.games : championRatePickFilter === "FIRST" ? a.firstPickGames : a.secondPickGames;
+        const bGames = championRatePickFilter === "ALL" ? b.games : championRatePickFilter === "FIRST" ? b.firstPickGames : b.secondPickGames;
+        return bGames - aGames || a.champion.localeCompare(b.champion, "en");
+      });
+
+    rows.forEach((stats) => {
+      const row = document.createElement("tr");
+      const nameCell = document.createElement("td");
+      nameCell.className = "champion-rate-name";
+      const champion = championById(stats.champion);
+      if (champion) {
+        const image = document.createElement("img");
+        image.src = `https://ddragon.leagueoflegends.com/cdn/${championVersion}/img/champion/${champion.image.full}`;
+        image.alt = "";
+        image.loading = "lazy";
+        image.addEventListener("error", () => { image.hidden = true; });
+        nameCell.appendChild(image);
+      }
+      const detailButton = document.createElement("button");
+      detailButton.type = "button";
+      detailButton.className = "champion-rate-detail-button";
+      detailButton.textContent = champion?.name || stats.champion;
+      detailButton.addEventListener("click", () => openChampionRateDetails(lane.id, stats));
+      nameCell.appendChild(detailButton);
+      const selectedGames = championRatePickFilter === "ALL" ? stats.games : championRatePickFilter === "FIRST" ? stats.firstPickGames : stats.secondPickGames;
+      const selectedWins = championRatePickFilter === "ALL" ? stats.wins : championRatePickFilter === "FIRST" ? stats.firstPickWins : stats.secondPickWins;
+      const selectedLosses = selectedGames - selectedWins;
+      const winRate = document.createElement("td");
+      winRate.className = selectedGames && selectedWins / selectedGames >= 0.5 ? "champion-rate-win" : "champion-rate-loss";
+      winRate.textContent = selectedGames ? `${(selectedWins / selectedGames * 100).toFixed(1)}%` : "—";
+      const picks = document.createElement("td");
+      picks.textContent = String(selectedGames);
+      const record = document.createElement("td");
+      record.textContent = `${selectedWins}승 ${selectedLosses}패`;
+      row.append(nameCell, winRate, picks, record);
+      tbody.appendChild(row);
+    });
+    if (!rows.length) {
+      const row = document.createElement("tr");
+      const message = document.createElement("td");
+      message.colSpan = 4;
+      message.className = "champion-rate-no-results";
+      message.textContent = searchTerms.length ? "검색 결과가 없습니다." : "이 포지션의 데이터가 없습니다.";
+      row.appendChild(message);
+      tbody.appendChild(row);
+    }
+    table.append(thead, tbody);
+    tableWrap.appendChild(table);
+    panel.appendChild(tableWrap);
+    board.appendChild(panel);
+  });
+}
+
+function openChampionRateDetails(lane, stats) {
+  championRateMatchupPickFilter = "ALL";
+  const champion = championById(stats.champion);
+  const title = `${champion?.name || stats.champion} · ${LANES.find((item) => item.id === lane)?.label || lane}`;
+  $("champion-rate-modal-title").textContent = title;
+  const content = $("champion-rate-modal-content");
+  content.replaceChildren();
+  const summary = document.createElement("div");
+  summary.className = "champion-rate-detail-summary";
+  const winRate = `${(stats.wins / stats.games * 100).toFixed(1)}%`;
+  const average = (key, digits = 1) => stats.playerStatsGames
+    ? (stats[key] / stats.playerStatsGames).toFixed(digits)
+    : "기록 없음";
+  [
+    ["픽", stats.games],
+    ["승률", winRate],
+    ["선픽 승률", stats.firstPickGames ? `${(stats.firstPickWins / stats.firstPickGames * 100).toFixed(1)}% (${stats.firstPickGames}픽)` : "기록 없음"],
+    ["후픽 승률", stats.secondPickGames ? `${(stats.secondPickWins / stats.secondPickGames * 100).toFixed(1)}% (${stats.secondPickGames}픽)` : "기록 없음"],
+    ["KDA", stats.playerStatsGames ? `${average("kills")} / ${average("deaths")} / ${average("assists")}` : "기록 없음"],
+    ["DPM", average("dpm", 0)],
+    ["GPM", average("gpm", 0)],
+    ["GD@15", average("gd15", 0)],
+    ["CSD@15", average("csd15")],
+    ["XPD@15", average("xpd15", 0)],
+  ].forEach(([label, value]) => {
+    const item = document.createElement("div");
+    item.className = "champion-rate-detail-stat";
+    const key = document.createElement("span");
+    key.textContent = label;
+    const number = document.createElement("strong");
+    number.textContent = String(value);
+    item.append(key, number);
+    summary.appendChild(item);
+  });
+  content.appendChild(summary);
+
+  const matchupHeading = document.createElement("div");
+  matchupHeading.className = "champion-rate-matchup-heading-row";
+  const heading = document.createElement("h3");
+  heading.className = "champion-rate-matchup-heading";
+  heading.textContent = "동일 포지션 상대 챔피언 맞대결";
+  const matchupFilter = document.createElement("div");
+  matchupFilter.className = "champion-rate-matchup-filter";
+  matchupFilter.setAttribute("role", "group");
+  matchupFilter.setAttribute("aria-label", "맞대결 픽 역할 선택");
+  const matchupCards = document.createElement("div");
+  matchupCards.className = "champion-rate-matchup-cards";
+  const renderMatchups = () => {
+    matchupFilter.replaceChildren();
+    [
+      { value: "ALL", label: "모두" },
+      { value: "FIRST", label: "선픽" },
+      { value: "SECOND", label: "후픽" },
+    ].forEach(({ value, label }) => {
+      const button = document.createElement("button");
+      const active = value === championRateMatchupPickFilter;
+      button.type = "button";
+      button.className = `champion-rate-pick-button${active ? " active" : ""}`;
+      button.dataset.matchupPick = value;
+      button.setAttribute("aria-pressed", String(active));
+      button.textContent = label;
+      button.addEventListener("click", () => {
+        championRateMatchupPickFilter = value;
+        renderMatchups();
+      });
+      matchupFilter.appendChild(button);
+    });
+
+    matchupCards.replaceChildren();
+    const matchups = [...stats.matchups.entries()]
+      .map(([opponent, result]) => {
+        const games = championRateMatchupPickFilter === "ALL" ? result.games
+          : championRateMatchupPickFilter === "FIRST" ? result.firstPickGames : result.secondPickGames;
+        const wins = championRateMatchupPickFilter === "ALL" ? result.wins
+          : championRateMatchupPickFilter === "FIRST" ? result.firstPickWins : result.secondPickWins;
+        return { opponent, games, wins };
+      })
+      .filter((result) => result.games > 0)
+      .sort((a, b) => b.games - a.games || a.opponent.localeCompare(b.opponent, "en"));
+    matchups.forEach(({ opponent, games, wins }) => {
+      const card = document.createElement("article");
+      card.className = "champion-rate-matchup-card";
+      const opponentChampion = championById(opponent);
+      if (opponentChampion) {
+        const image = document.createElement("img");
+        image.src = `https://ddragon.leagueoflegends.com/cdn/${championVersion}/img/champion/${opponentChampion.image.full}`;
+        image.alt = "";
+        image.loading = "lazy";
+        image.addEventListener("error", () => { image.hidden = true; });
+        card.appendChild(image);
+      }
+      const name = document.createElement("strong");
+      name.textContent = opponentChampion?.name || opponent;
+      const record = document.createElement("span");
+      record.textContent = `${games}경기 · ${wins}승 ${games - wins}패`;
+      const rate = document.createElement("b");
+      rate.className = wins / games >= 0.5 ? "champion-rate-win" : "champion-rate-loss";
+      rate.textContent = `${(wins / games * 100).toFixed(1)}%`;
+      card.append(name, record, rate);
+      matchupCards.appendChild(card);
+    });
+    if (!matchups.length) {
+      const empty = document.createElement("p");
+      empty.className = "champion-rate-matchup-empty";
+      empty.textContent = "선택한 픽 역할의 맞대결 데이터가 없습니다.";
+      matchupCards.appendChild(empty);
+    }
+  };
+  matchupHeading.append(heading, matchupFilter);
+  content.append(matchupHeading, matchupCards);
+  renderMatchups();
+  $("champion-rate-modal").hidden = false;
+  $("champion-rate-modal-close").focus();
+}
+
+function closeChampionRateDetails() {
+  $("champion-rate-modal").hidden = true;
+}
+
+function addCount(map, key) {
+  map.set(key, (map.get(key) || 0) + 1);
+}
+
+function laneLabel(entry) {
+  return (LANES.find((candidate) => candidate.id === entry.lane) || getPreferredLane(entry.id)).label;
+}
+
+function teamSide(record, team) {
+  const focusSide = team === record.ourTeam ? "OUR" : team === record.opponentTeam ? "OPPONENT" : null;
+  if (!focusSide) return null;
+  const blueSide = record.blueSide || (record.blueTeam === "상대 팀" || record.blueTeam === "OPPONENT" ? "OPPONENT" : record.blueTeam === "우리 팀" || record.blueTeam === "OUR" || record.blueTeam === record.ourTeam ? "OUR" : "OPPONENT");
+  return focusSide === blueSide ? "BLUE" : "RED";
+}
+
+function teamPickRole(record, team) {
+  const side = teamSide(record, team);
+  if (!side) return null;
+  if (!record.blueSide && !record.blueTeamName) {
+    return team === record.ourTeam ? record.firstPick || "선픽" : record.firstPick === "선픽" ? "후픽" : "선픽";
+  }
+  const blueFirst = bluePickRole(record) === "선픽";
+  return (side === "BLUE") === blueFirst ? "선픽" : "후픽";
+}
+
+function outcomeForTeam(record, team) {
+  if (record.result !== "승" && record.result !== "패") return null;
+  return team === record.ourTeam ? record.result : record.result === "승" ? "패" : "승";
+}
+
+function makeBarPanel(eyebrow, title, values) {
+  const panel = document.createElement("section");
+  panel.className = "panel chart-panel";
+  const eyebrowNode = document.createElement("div");
+  eyebrowNode.className = "eyebrow";
+  eyebrowNode.textContent = eyebrow;
+  const titleNode = document.createElement("h2");
+  titleNode.textContent = title;
+  const chart = document.createElement("div");
+  chart.className = "bar-chart";
+  const sorted = [...values.entries()].sort((a, b) => b[1] - a[1]).slice(0, 15);
+  const maximum = sorted[0]?.[1] || 1;
+  if (!sorted.length) {
+    const blank = document.createElement("div");
+    blank.className = "empty-pool";
+    blank.textContent = "이 데이터가 아직 없습니다.";
+    chart.appendChild(blank);
+  }
+  sorted.forEach(([label, count]) => {
+    const row = document.createElement("div");
+    row.className = "bar-row";
+    const name = document.createElement("span");
+    name.className = "bar-label";
+    name.textContent = label;
+    const track = document.createElement("span");
+    track.className = "bar-track";
+    const fill = document.createElement("span");
+    fill.className = "bar-fill";
+    fill.style.width = `${count / maximum * 100}%`;
+    track.appendChild(fill);
+    const number = document.createElement("span");
+    number.className = "bar-value";
+    number.textContent = String(count);
+    row.append(name, track, number);
+    chart.appendChild(row);
+  });
+  panel.append(eyebrowNode, titleNode, chart);
+  return panel;
+}
+
+function exportRecords() {
+  const data = JSON.stringify(state.records, null, 2);
+  const blob = new Blob([data], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `scrimlab-records-${new Date().toISOString().slice(0, 10)}.json`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function resetGame() {
+  if (state.actions.some(Boolean) && !window.confirm("현재 세트의 밴픽을 모두 초기화할까요? 이미 저장한 기록은 그대로 보존됩니다.")) return;
+  selectedSlotIndex = null;
+  state.actions = Array(20).fill(null);
+  state.actionHistory = [];
+  state.result = "미정";
+  $("match-result").value = "미정";
+  updateRequiredFieldIndicators();
+  persistState();
+  renderBoard();
+  renderChampions();
+  showToast("현재 세트를 초기화했습니다.");
+}
+
+function initForm() {
+  $("match-date").value = state.date;
+  $("patch-version").value = state.patchVersion || "";
+  $("our-team").value = state.ourTeam;
+  $("opponent-team").value = state.opponentTeam;
+  $("blue-team").value = state.blueTeam;
+  $("first-pick").value = state.firstPick;
+  $("match-result").value = state.result;
+  $("our-team").value = "KRX CL";
+  if ((state.result === "승" || state.result === "패")
+      && gameRecordReadinessIssues(state.gameNumber, state.actions, currentMetadataFromForm()).length) {
+    state.result = "미정";
+    $("match-result").value = state.result;
+    persistState();
+  }
+  updateRequiredFieldIndicators();
+  updateTeamChoices();
+  updateGameLabel();
+
+  ["match-date", "patch-version", "opponent-team", "blue-team", "first-pick"].forEach((id) => {
+    $(id).addEventListener("input", () => syncMetadataFromForm(false));
+    $(id).addEventListener("change", () => syncMetadataFromForm());
+  });
+  $("match-result").addEventListener("input", () => syncMetadataFromForm(false));
+  $("match-result").addEventListener("change", () => {
+    syncMetadataFromForm(false);
+    if (state.result !== "승" && state.result !== "패") return;
+    const issues = gameRecordReadinessIssues(state.gameNumber, state.actions, currentMetadataFromForm());
+    if (issues.length) {
+      state.result = "미정";
+      $("match-result").value = state.result;
+      updateRequiredFieldIndicators();
+      persistState();
+      window.alert(`GAME ${state.gameNumber}: 결과를 입력하려면 아래 항목을 먼저 설정해 주세요.\n\n${issues.map((issue) => `• ${issue}`).join("\n")}\n\n결과는 미정으로 되돌렸습니다. 항목 설정 후 다시 선택해 주세요.`);
+      return;
+    }
+    maybeAutoSaveCurrentGame(true);
+  });
+  $("opponent-team-choice").addEventListener("change", () => handleTeamChoice("opponent-team", "opponent-team-choice"));
+
+  document.querySelectorAll(".nav-link").forEach((button) => button.addEventListener("click", () => setView(button.dataset.view)));
+  $("history-shortcut").addEventListener("click", () => setView("history"));
+  $("save-button").addEventListener("click", saveDraft);
+  $("history-undo").addEventListener("click", undoHistoryDelete);
+  $("reset-game-button").addEventListener("click", resetGame);
+  $("new-series-button").addEventListener("click", startNewSeries);
+  $("next-game").addEventListener("click", () => changeGame(1));
+  $("previous-game").addEventListener("click", () => changeGame(-1));
+  $("undo-button").addEventListener("click", () => {
+    const last = [...state.actionHistory].reverse().find((index) => state.actions[index]);
+    if (last === undefined) showToast("취소할 밴픽이 없습니다.", "error");
+    else clearFrom(last);
+  });
+  $("settings-button").addEventListener("click", openSettings);
+  $("github-button").addEventListener("click", startGitHubLogin);
+  $("settings-github-button").addEventListener("click", () => {
+    if (githubUser) {
+      closeSettings();
+      startGitHubLogin();
+    } else {
+      redirectToGitHubLogin();
+    }
+  });
+  $("connect-sheets-button").addEventListener("click", saveSettings);
+  $("history-export").addEventListener("click", exportRecords);
+  $("draft-history-load-more").addEventListener("click", () => {
+    draftHistoryVisibleCount += 60;
+    renderDraftHistory();
+  });
+  $("draft-history-game-one-filter").addEventListener("click", () => {
+    draftHistoryGameOneOnly = !draftHistoryGameOneOnly;
+    draftHistoryVisibleCount = 60;
+    renderDraftHistory();
+  });
+  $("draft-history-first-pick-filter").addEventListener("click", () => {
+    draftHistoryPickFilter = draftHistoryPickFilter === "FIRST" ? "ALL" : "FIRST";
+    draftHistoryVisibleCount = 60;
+    renderDraftHistory();
+  });
+  $("draft-history-second-pick-filter").addEventListener("click", () => {
+    draftHistoryPickFilter = draftHistoryPickFilter === "SECOND" ? "ALL" : "SECOND";
+    draftHistoryVisibleCount = 60;
+    renderDraftHistory();
+  });
+  $("draft-history-filters").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-draft-history-filter]");
+    if (!button) return;
+    draftHistoryFilter = button.dataset.draftHistoryFilter;
+    draftHistoryVisibleCount = 60;
+    renderDraftHistory();
+  });
+  document.querySelectorAll("[data-close-modal]").forEach((button) => button.addEventListener("click", closeSettings));
+  $("settings-modal").addEventListener("click", (event) => { if (event.target === $("settings-modal")) closeSettings(); });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !$("settings-modal").hidden) closeSettings();
+    if (event.key === "Escape" && !$("roster-modal").hidden) closeRosterEditor();
+    if (event.key === "Escape" && !$("champion-rate-modal").hidden) closeChampionRateDetails();
+    if (event.key === "/" && !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) {
+      event.preventDefault();
+      $("champion-search").focus();
+    }
+  });
+  document.querySelectorAll(".lane-tab").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.activeLane = button.dataset.lane;
+      document.querySelectorAll(".lane-tab").forEach((tab) => tab.classList.toggle("active", tab === button));
+      renderChampions();
+    });
+  });
+  $("champion-search").addEventListener("input", (event) => {
+    state.search = event.target.value;
+    renderChampions();
+  });
+  ["stats-team-filter", "stats-game-filter", "stats-pick-filter", "stats-side-filter", "stats-type-filter"].forEach((id) => {
+    $(id).addEventListener("change", renderStats);
+  });
+  $("champion-rate-search").addEventListener("input", renderChampionRates);
+  $("champion-rate-game-filter").addEventListener("change", renderChampionRates);
+  $("champion-rate-pick-filter").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-champion-rate-pick]");
+    if (!button) return;
+    championRatePickFilter = button.dataset.championRatePick;
+    renderChampionRates();
+  });
+  $("champion-rate-other-patches").addEventListener("click", () => {
+    championRateOtherPatchesOpen = !championRateOtherPatchesOpen;
+    renderChampionRates();
+  });
+  $("stats-other-patches").addEventListener("click", () => {
+    statsOtherPatchesOpen = !statsOtherPatchesOpen;
+    renderStats();
+  });
+  $("champion-rate-leagues").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-champion-rate-league]");
+    if (!button) return;
+    const selected = button.dataset.championRateLeague;
+    if (selected === "ALL") {
+      const availableLeagues = getAvailableChampionRateLeagues(getChampionRateSourceRows());
+      const allSelected = availableLeagues.every((league) => championRateLeagues.has(league));
+      championRateLeagues = allSelected ? new Set() : new Set(availableLeagues);
+    } else if (championRateLeagues.has(selected)) {
+      championRateLeagues.delete(selected);
+    } else {
+      championRateLeagues.add(selected);
+    }
+    renderChampionRates();
+  });
+  $("champion-rate-modal-close").addEventListener("click", closeChampionRateDetails);
+  $("champion-rate-modal").addEventListener("click", (event) => {
+    if (event.target === $("champion-rate-modal")) closeChampionRateDetails();
+  });
+  $("stats-league-filter").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-stats-league]");
+    if (!button) return;
+    const selected = button.dataset.statsLeague;
+    if (selected === "ALL") {
+      const allSelected = CHAMPION_RATE_LEAGUES.every((league) => statsLeagues.has(league));
+      statsLeagues = allSelected ? new Set() : new Set(CHAMPION_RATE_LEAGUES);
+    } else if (statsLeagues.has(selected)) {
+      statsLeagues.delete(selected);
+    } else {
+      statsLeagues.add(selected);
+    }
+    renderStats();
+  });
+  $("roster-info-button").addEventListener("click", () => showToast("라이엇 Data Dragon 이미지와 한국어 이름을 사용합니다. ‘리스트 편집’에서 포지션별 챔피언 풀을 관리할 수 있어요.", "success", 5200));
+  $("roster-edit-button").addEventListener("click", openRosterEditor);
+  $("apply-pool-button").addEventListener("click", applyChampionPools);
+  $("restore-pool-button").addEventListener("click", () => {
+    writePoolEditor(POOL);
+    showToast("초기 추천 챔피언 목록을 불러왔습니다.");
+  });
+  document.querySelectorAll("[data-close-roster]").forEach((button) => button.addEventListener("click", closeRosterEditor));
+  $("roster-modal").addEventListener("click", (event) => { if (event.target === $("roster-modal")) closeRosterEditor(); });
+  document.body.addEventListener("click", (event) => {
+    if (event.target.closest("[data-go-draft]")) setView("draft");
+  });
+  window.addEventListener("storage", (event) => {
+    if (event.key !== STORAGE_KEY || !event.newValue) return;
+    try {
+      const external = JSON.parse(event.newValue);
+      state.records = Array.isArray(external.records) ? external.records : state.records;
+      state.historyUndo = Array.isArray(external.historyUndo) ? external.historyUndo.slice(-50) : state.historyUndo;
+      updateTeamChoices();
+      renderHistory();
+      renderDraftHistory();
+      renderStats();
+    } catch (error) {
+      console.error("Could not apply shared browser storage update.", error);
+    }
+  });
+}
+
+async function init() {
+  loadState();
+  initForm();
+  renderBoard();
+  renderHistory();
+  renderDraftHistory();
+  updateSettingsAuthStatus();
+  const authError = new URLSearchParams(location.search).get("authError");
+  if (authError) {
+    const messages = {
+      access_denied: "GitHub 로그인을 취소했습니다.",
+      not_allowed: "이 GitHub 계정은 스크림 작업 공간에 초대되지 않았습니다.",
+      setup: "GitHub 로그인이 아직 설정되지 않았습니다. 배포 환경 설정을 확인해 주세요.",
+      failed: "GitHub 로그인에 실패했습니다. 잠시 후 다시 시도해 주세요.",
+    };
+    showToast(messages[authError] || "GitHub 로그인이 완료되지 않았습니다.", "error", 5500);
+    history.replaceState(null, "", location.pathname);
+  }
+  await Promise.all([loadChampions(), loadGitHubSession()]);
+}
+
+init();
