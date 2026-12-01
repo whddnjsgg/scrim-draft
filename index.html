@@ -42,6 +42,7 @@
           <button class="nav-link" data-view="draft-history">밴픽 기록</button>
           <button class="nav-link" data-view="stats">전략 분석</button>
           <button class="nav-link" data-view="champion-rates">챔피언 승률</button>
+          <button class="nav-link" id="admin-nav" data-view="admin" hidden>관리자</button>
         </nav>
         <div class="top-actions">
           <span class="session-status" id="session-status">
@@ -54,11 +55,9 @@
               <path d="m19.4 15 .05.05a1.75 1.75 0 0 1-2.48 2.48l-.05-.05a1.73 1.73 0 0 0-2.95 1.22v.15a1.75 1.75 0 0 1-3.5 0v-.08a1.73 1.73 0 0 0-2.95-1.23l-.05.05a1.75 1.75 0 0 1-2.48-2.48l.05-.05a1.73 1.73 0 0 0-1.22-2.95h-.15a1.75 1.75 0 0 1 0-3.5h.08a1.73 1.73 0 0 0 1.23-2.95l-.05-.05a1.75 1.75 0 0 1 2.48-2.48l.05.05a1.73 1.73 0 0 0 2.95-1.22v-.15a1.75 1.75 0 0 1 3.5 0v.08a1.73 1.73 0 0 0 2.95 1.23l.05-.05a1.75 1.75 0 0 1 2.48 2.48l-.05.05a1.73 1.73 0 0 0 1.22 2.95h.15a1.75 1.75 0 0 1 0 3.5h-.08A1.73 1.73 0 0 0 19.4 15Z" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" />
             </svg>
           </button>
-          <button class="github-button" id="github-button">
-            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M12 .9a11.1 11.1 0 0 0-3.51 21.63c.56.1.76-.24.76-.54v-2.08c-3.1.68-3.75-1.32-3.75-1.32-.5-1.3-1.24-1.65-1.24-1.65-1.01-.69.08-.68.08-.68 1.12.08 1.71 1.15 1.71 1.15 1 .1.75 2.9 4.1 2.03.1-.72.4-1.2.72-1.48-2.47-.28-5.07-1.24-5.07-5.5 0-1.22.44-2.22 1.15-3-.12-.28-.5-1.42.11-2.96 0 0 .94-.3 3.05 1.15a10.6 10.6 0 0 1 5.55 0c2.11-1.44 3.05-1.15 3.05-1.15.61 1.54.23 2.68.11 2.96.72.78 1.15 1.78 1.15 3 0 4.27-2.6 5.21-5.08 5.49.4.35.76 1.02.76 2.06v3.05c0 .3.2.65.77.54A11.1 11.1 0 0 0 12 .9Z" />
-            </svg>
-            <span id="github-button-label">GitHub 로그인</span>
+          <button class="account-button" id="account-button">
+            <span class="google-mark" aria-hidden="true">G</span>
+            <span id="account-button-label">Google 로그인</span>
           </button>
         </div>
       </header>
@@ -285,6 +284,23 @@
           </div>
           <div class="champion-rate-board" id="champion-rate-board"></div>
         </section>
+
+        <section class="view" id="admin-view">
+          <div class="page-heading">
+            <div><div class="eyebrow">ACCESS MANAGEMENT</div><h1>허용 계정 <span>관리</span></h1><p class="page-subtitle">등록된 Google 이메일만 이 작업 공간에 로그인할 수 있습니다.</p></div>
+          </div>
+          <section class="panel admin-panel">
+            <div class="admin-panel-heading">
+              <div><h2>접근 허용 계정</h2><p id="admin-users-status" role="status">허용된 계정 목록을 불러옵니다.</p></div>
+            </div>
+            <form class="admin-add-form" id="admin-add-user-form">
+              <label for="admin-user-email">Google 이메일</label>
+              <input id="admin-user-email" type="email" maxlength="254" placeholder="name@example.com" autocomplete="email" required />
+              <button class="button button-primary" type="submit">계정 추가</button>
+            </form>
+            <ul class="admin-user-list" id="admin-user-list" aria-label="허용 계정 목록"></ul>
+          </section>
+        </section>
       </main>
       <footer class="app-footer"><span>SCRIMLAB <span class="footer-dot">/</span> DRAFT ROOM</span><span>비공개 스크림 데이터를 위한 팀 전용 작업 공간.</span></footer>
     </div>
@@ -303,10 +319,10 @@
         <button class="modal-close" data-close-modal aria-label="닫기">×</button>
         <div class="eyebrow">TEAM WORKSPACE</div>
         <h2 id="settings-title">연동 설정</h2>
-        <p class="modal-description">Google Sheets를 연결하면 세트 기록을 공유 시트에 추가합니다. API 키나 GitHub 비밀 값은 브라우저에 저장하지 않습니다.</p>
+        <p class="modal-description">Google Sheets를 연결하면 자동 저장한 세트 기록을 공유 시트에 반영합니다. API 비밀 값은 브라우저에 저장하지 않습니다.</p>
         <div class="settings-section">
-          <div class="settings-label"><span class="settings-icon github-icon">⌘</span><span><strong>GitHub 팀 로그인</strong><small id="github-settings-status">접속 허용 계정만 로그인할 수 있습니다.</small></span></div>
-          <button class="button button-outline button-small" id="settings-github-button">GitHub 로그인</button>
+          <div class="settings-label"><span class="settings-icon google-icon">G</span><span><strong>Google 계정</strong><small id="auth-settings-status">허용된 Google 계정만 로그인할 수 있습니다.</small></span></div>
+          <button class="button button-outline button-small" id="settings-account-button">Google 로그인</button>
         </div>
         <div class="settings-section sheets-settings">
           <div class="settings-label"><span class="settings-icon sheets-icon">▦</span><span><strong>Google Sheets</strong><small>OAuth 브라우저 클라이언트로 안전하게 연결합니다.</small></span></div>

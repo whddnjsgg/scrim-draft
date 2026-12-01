@@ -23,7 +23,7 @@ const DRAFT_SEQUENCE = [
   ...["SECOND", "FIRST", "FIRST", "SECOND"].map((team) => ({ kind: "PICK", team })),
 ];
 
-const DEFAULT_SETTINGS = { clientId: "", spreadsheetId: "", sheetTab: "Drafts" };
+const DEFAULT_SETTINGS = { clientId: "", spreadsheetId: "", sheetTab: "Drafts", sheetsAuthorized: false };
 const now = new Date();
 const DEFAULT_STATE = {
   date: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`,
@@ -57,10 +57,13 @@ const DEFAULT_STATE = {
 let state = { ...DEFAULT_STATE };
 let championList = [];
 let championVersion = "";
-let githubUser = null;
+let authenticatedUser = null;
 let googleAccessToken = "";
+let googleAccessTokenExpiresAt = 0;
 let googleTokenClient = null;
-let pendingSyncId = "";
+let pendingSheetSyncIds = new Set();
+let pendingSheetSyncAll = false;
+let googleTokenRequestInProgress = false;
 let selectedSlotIndex = null;
 let draftHistoryFilter = "ALL";
 let draftHistoryVisibleCount = 60;
@@ -719,13 +722,75 @@ function clearFrom(index) {
 }
 
 function setView(view) {
+  if (view === "admin" && !authenticatedUser?.isAdmin) {
+    showToast("관리자 권한이 필요합니다.", "error");
+    return;
+  }
   document.querySelectorAll(".view").forEach((section) => section.classList.toggle("active", section.id === `${view}-view`));
   document.querySelectorAll(".nav-link").forEach((button) => button.classList.toggle("active", button.dataset.view === view));
   if (view === "history") renderHistory();
   if (view === "draft-history") renderDraftHistory();
   if (view === "stats") renderStats();
   if (view === "champion-rates") renderChampionRates();
+  if (view === "admin") loadAdminUsers();
   window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+async function loadAdminUsers() {
+  const status = $("admin-users-status");
+  if (!authenticatedUser?.isAdmin) return;
+  status.textContent = "허용된 계정 목록을 불러오는 중입니다.";
+  try {
+    const response = await fetch("/api/admin/users", { credentials: "same-origin", headers: { Accept: "application/json" } });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || `계정 목록 조회 실패 (HTTP ${response.status})`);
+    if (!authenticatedUser?.isAdmin) return;
+    const list = $("admin-user-list");
+    list.replaceChildren();
+    result.emails.forEach((email) => {
+      const item = document.createElement("li");
+      const address = document.createElement("span");
+      address.textContent = email;
+      item.appendChild(address);
+      if (email !== result.admin) {
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "button button-outline button-small";
+        remove.textContent = "접근 해제";
+        remove.addEventListener("click", () => updateAllowedUser(email, "DELETE"));
+        item.appendChild(remove);
+      } else {
+        const role = document.createElement("span");
+        role.className = "admin-role";
+        role.textContent = "기본 관리자";
+        item.appendChild(role);
+      }
+      list.appendChild(item);
+    });
+    status.textContent = `${result.emails.length}개 Google 계정에 접근 권한이 있습니다.`;
+  } catch (error) {
+    console.error("Could not load the admin user list.", error);
+    status.textContent = error.message || "허용 계정 목록을 불러오지 못했습니다.";
+  }
+}
+
+async function updateAllowedUser(email, method) {
+  try {
+    const response = await fetch("/api/admin/users", {
+      method,
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ email }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || `계정 권한 변경 실패 (HTTP ${response.status})`);
+    $("admin-user-email").value = "";
+    await loadAdminUsers();
+    showToast(method === "POST" ? "Google 계정 접근을 허용했습니다." : "Google 계정 접근을 해제했습니다.");
+  } catch (error) {
+    console.error("Could not update the allowed user list.", error);
+    showToast(error.message || "Google 계정 권한을 변경하지 못했습니다.", "error", 5500);
+  }
 }
 
 function syncMetadataFromForm(attemptAutoSave = true) {
@@ -1003,9 +1068,7 @@ function maybeAutoSaveCurrentGame(showSavedNotice = false) {
     return false;
   }
   renderSavedRecords();
-  if (googleAccessToken && state.settings.clientId && state.settings.spreadsheetId) {
-    saveRecordToSheet(record.id);
-  }
+  syncRecordToGoogleSheet(record.id);
   if (showSavedNotice || !hadRecord) {
     showToast(`GAME ${state.gameNumber} 결과를 기준으로 기록을 자동 저장했습니다.`);
   }
@@ -1068,41 +1131,83 @@ function googleScriptReady() {
   return googleScriptLoad;
 }
 
+function hasCurrentGoogleAccessToken() {
+  return Boolean(googleAccessToken && googleAccessTokenExpiresAt > Date.now() + 30000);
+}
+
+function syncRecordToGoogleSheet(recordId) {
+  if (!authenticatedUser || !state.settings.clientId || !state.settings.spreadsheetId || !state.settings.sheetsAuthorized) return;
+  if (hasCurrentGoogleAccessToken()) {
+    void saveRecordToSheet(recordId);
+    return;
+  }
+  void connectGoogleAndSync(recordId);
+}
+
+function pendingGoogleSyncTargets() {
+  if (pendingSheetSyncAll) {
+    pendingSheetSyncAll = false;
+    pendingSheetSyncIds.clear();
+    return state.records.filter((record) => !record.sheetsSynced).map((record) => record.id);
+  }
+  const targets = [...pendingSheetSyncIds];
+  pendingSheetSyncIds.clear();
+  return targets;
+}
+
+async function flushGoogleSheetSyncQueue() {
+  const targets = pendingGoogleSyncTargets();
+  for (const id of targets) await saveRecordToSheet(id);
+  if (!targets.length) showToast("Google Sheets가 연결되었습니다. 이후 자동 저장 기록이 시트에 반영됩니다.");
+}
+
 async function connectGoogleAndSync(recordId) {
   if (!state.settings.clientId || !state.settings.spreadsheetId) {
     openSettings();
     showToast("먼저 Google OAuth Client ID와 스프레드시트 ID를 설정해 주세요.", "error");
     return;
   }
+  if (!authenticatedUser) {
+    showToast("Google 계정으로 로그인한 뒤 Google Sheets를 연결해 주세요.", "error");
+    return;
+  }
+  if (recordId === "*") pendingSheetSyncAll = true;
+  else if (recordId) pendingSheetSyncIds.add(recordId);
+  if (hasCurrentGoogleAccessToken()) {
+    await flushGoogleSheetSyncQueue();
+    return;
+  }
+  if (googleTokenRequestInProgress) return;
+
   try {
     await googleScriptReady();
-    if (recordId && !state.records.find((entry) => entry.id === recordId)) throw new Error("저장할 세트 기록을 찾지 못했습니다.");
-    pendingSyncId = recordId;
     if (!googleTokenClient) {
       googleTokenClient = window.google.accounts.oauth2.initTokenClient({
         client_id: state.settings.clientId,
         scope: "https://www.googleapis.com/auth/spreadsheets",
         callback: async (response) => {
+          googleTokenRequestInProgress = false;
           if (response.error) {
             showToast(`Google 계정 연결 실패: ${response.error}`, "error", 5000);
             return;
           }
           googleAccessToken = response.access_token;
-          const targetId = pendingSyncId;
-          pendingSyncId = "";
-          const targets = targetId === "*"
-            ? state.records.filter((record) => !record.sheetsSynced).map((record) => record.id)
-            : targetId ? [targetId] : [];
-          for (const id of targets) await saveRecordToSheet(id);
-          if (!targets.length) showToast("Google 계정을 연결했습니다. 이후 저장한 세트는 Sheets에 자동 기록됩니다.");
+          googleAccessTokenExpiresAt = Date.now() + (Number(response.expires_in) || 3600) * 1000;
+          state.settings.sheetsAuthorized = true;
+          persistState();
+          await flushGoogleSheetSyncQueue();
         },
         error_callback: (error) => {
+          googleTokenRequestInProgress = false;
           showToast(`Google 인증에 실패했습니다: ${error.message || error.type || "다시 시도해 주세요."}`, "error", 5000);
         },
+        hint: authenticatedUser.email,
       });
     }
-    googleTokenClient.requestAccessToken({ prompt: googleAccessToken ? "" : "consent" });
+    googleTokenRequestInProgress = true;
+    googleTokenClient.requestAccessToken({ prompt: state.settings.sheetsAuthorized ? "" : "consent" });
   } catch (error) {
+    googleTokenRequestInProgress = false;
     console.error("Google Sheets connection failed.", error);
     showToast(error.message || "Google Sheets 연결에 실패했습니다.", "error", 5200);
   }
@@ -1128,6 +1233,7 @@ async function saveRecordToSheet(recordId) {
     ? `${baseUrl}${encodeURIComponent(record.sheetsUpdatedRange)}?valueInputOption=RAW`
     : `${baseUrl}${encodeURIComponent(`'${state.settings.sheetTab.replace(/'/g, "''")}'!A:U`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`;
   try {
+    if (!hasCurrentGoogleAccessToken()) throw new Error("Google Sheets 연결이 만료되었습니다. 다시 연결해 주세요.");
     const response = await fetch(url, {
       method: record.sheetsUpdatedRange ? "PUT" : "POST",
       headers: { Authorization: `Bearer ${googleAccessToken}`, "Content-Type": "application/json" },
@@ -1135,7 +1241,10 @@ async function saveRecordToSheet(recordId) {
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {
-      if (response.status === 401) googleAccessToken = "";
+      if (response.status === 401) {
+        googleAccessToken = "";
+        googleAccessTokenExpiresAt = 0;
+      }
       const detail = result.error?.message || `HTTP ${response.status}`;
       throw new Error(`Sheets 저장 실패: ${detail}`);
     }
@@ -1225,63 +1334,87 @@ function saveSettings() {
     showToast("Google OAuth Client ID와 스프레드시트 ID를 모두 입력해 주세요.", "error");
     return;
   }
+  const connectionChanged = clientId !== state.settings.clientId
+    || spreadsheetId !== state.settings.spreadsheetId
+    || sheetTab !== state.settings.sheetTab;
+  const destinationChanged = spreadsheetId !== state.settings.spreadsheetId || sheetTab !== state.settings.sheetTab;
   state.settings.clientId = clientId;
   state.settings.spreadsheetId = spreadsheetId;
   state.settings.sheetTab = sheetTab;
+  if (connectionChanged) state.settings.sheetsAuthorized = false;
+  if (destinationChanged) {
+    state.records.forEach((record) => {
+      record.sheetsSynced = false;
+      record.sheetsUpdatedRange = "";
+    });
+  }
   googleAccessToken = "";
+  googleAccessTokenExpiresAt = 0;
   googleTokenClient = null;
-  persistState();
+  if (!persistState()) return;
   closeSettings();
   showToast("Google Sheets 설정을 저장했습니다.");
   if (!state.settings.clientId || !state.settings.spreadsheetId) return;
   const unsynced = state.records.some((record) => !record.sheetsSynced);
-  if (githubUser) connectGoogleAndSync(unsynced ? "*" : "");
+  if (authenticatedUser) connectGoogleAndSync(unsynced ? "*" : "");
 }
 
 function updateSettingsAuthStatus() {
-  $("github-settings-status").textContent = githubUser
-    ? `로그인 중: @${githubUser.login} · 허용된 팀 계정`
-    : "접속 허용 계정만 로그인할 수 있습니다.";
-  $("github-button-label").textContent = githubUser ? `@${githubUser.login}` : "GitHub 로그인";
-  $("settings-github-button").textContent = githubUser ? "GitHub 로그아웃" : "GitHub 로그인";
-  $("session-label").textContent = githubUser ? `@${githubUser.login}` : "로컬 미리보기";
-  $("session-status").classList.toggle("connected", Boolean(githubUser));
+  const email = authenticatedUser?.email || "";
+  $("auth-settings-status").textContent = email
+    ? `Google 계정 로그인: ${email}${authenticatedUser.isAdmin ? " · 관리자" : ""}`
+    : "허용된 Google 계정만 로그인할 수 있습니다.";
+  $("account-button-label").textContent = email || "Google 로그인";
+  $("settings-account-button").textContent = email ? "Google 로그아웃" : "Google 로그인";
+  $("session-label").textContent = email || "로그인 필요";
+  $("session-status").classList.toggle("connected", Boolean(email));
+  $("admin-nav").hidden = !authenticatedUser?.isAdmin;
 }
 
-async function loadGitHubSession() {
+async function loadAuthSession() {
   if (!["http:", "https:"].includes(location.protocol)) return;
   try {
     const response = await fetch("/api/auth/me", { credentials: "same-origin", headers: { Accept: "application/json" } });
+    if (response.status === 404) {
+      updateSettingsAuthStatus();
+      return;
+    }
     if (!response.ok) throw new Error(`로그인 상태 확인 실패 (HTTP ${response.status})`);
     const result = await response.json();
-    githubUser = result.user || null;
+    authenticatedUser = result.user || null;
   } catch (error) {
-    console.error("Could not verify GitHub session.", error);
-    showToast("GitHub 로그인 상태를 확인할 수 없습니다. 배포된 사이트의 인증 설정을 확인해 주세요.", "error", 5000);
+    console.error("Could not verify Google session.", error);
+    showToast("Google 로그인 상태를 확인할 수 없습니다. 잠시 후 새로고침해 주세요.", "error", 5000);
   }
   updateSettingsAuthStatus();
 }
 
-async function startGitHubLogin() {
-  if (githubUser) {
+async function startGoogleLogin() {
+  if (authenticatedUser) {
     try {
       const response = await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
       if (!response.ok) throw new Error(`로그아웃 실패 (HTTP ${response.status})`);
-      githubUser = null;
+      authenticatedUser = null;
+      googleAccessToken = "";
+      googleAccessTokenExpiresAt = 0;
+      googleTokenClient = null;
       updateSettingsAuthStatus();
-      showToast("GitHub에서 로그아웃했습니다.");
+      $("admin-user-list").replaceChildren();
+      $("admin-users-status").textContent = "관리자 인증이 필요합니다.";
+      setView("draft");
+      showToast("Google 계정에서 로그아웃했습니다.");
     } catch (error) {
-      console.error("GitHub logout failed.", error);
+      console.error("Google logout failed.", error);
       showToast(error.message || "로그아웃하지 못했습니다.", "error");
     }
     return;
   }
-  redirectToGitHubLogin();
+  redirectToGoogleLogin();
 }
 
-function redirectToGitHubLogin() {
+function redirectToGoogleLogin() {
   if (!["http:", "https:"].includes(location.protocol)) {
-    showToast("GitHub 로그인은 Cloudflare Pages에 배포된 사이트에서 사용할 수 있습니다.", "error", 5200);
+    showToast("Google 로그인은 Cloudflare Pages에 배포된 사이트에서 사용할 수 있습니다.", "error", 5200);
     return;
   }
   location.assign("/api/auth/login");
@@ -1366,6 +1499,7 @@ function renderHistory() {
 function makeLckcArchiveRecords() {
   if (lckcArchiveRecords) return lckcArchiveRecords;
   const matches = Array.isArray(window.LCKC2026_DATA) ? window.LCKC2026_DATA : [];
+  const playerRows = Array.isArray(window.LCKC2026_PLAYER_DATA) ? window.LCKC2026_PLAYER_DATA : [];
   lckcArchiveRecords = matches.map((match) => {
     const firstTeam = match.blueFirst ? "BLUE" : "RED";
     const secondTeam = firstTeam === "BLUE" ? "RED" : "BLUE";
@@ -1373,12 +1507,25 @@ function makeLckcArchiveRecords() {
       BLUE: { bans: match.blueBans, picks: match.bluePicks },
       RED: { bans: match.redBans, picks: match.redPicks },
     };
+    const positionByPick = new Map();
+    playerRows
+      .filter((row) => row.id === match.id && Number(row.game || 1) === Number(match.game || 1))
+      .forEach((row) => {
+        const side = String(row.side || "").toUpperCase()
+          || (normalizedTeamName(row.team) === normalizedTeamName(match.blue) ? "BLUE"
+            : normalizedTeamName(row.team) === normalizedTeamName(match.red) ? "RED" : "");
+        const lane = normalizeLane(row.position);
+        if (side && lane && row.champion) {
+          positionByPick.set(`${side}|${normalizeChampionId(row.champion)}`, lane);
+        }
+      });
     const used = { BLUE: { BAN: 0, PICK: 0 }, RED: { BAN: 0, PICK: 0 } };
     const actions = DRAFT_SEQUENCE.map(({ kind, team }) => {
       const side = team === "FIRST" ? firstTeam : secondTeam;
       const champion = draft[side][kind === "BAN" ? "bans" : "picks"][used[side][kind]];
       used[side][kind] += 1;
-      return champion ? { id: champion, kind, team: side } : null;
+      const lane = kind === "PICK" ? positionByPick.get(`${side}|${normalizeChampionId(champion)}`) : null;
+      return champion ? { id: champion, kind, team: side, lane: lane || null } : null;
     });
     const blueWon = match.blueWon === null ? null : Boolean(match.blueWon);
     const firstPick = match.blueFirst ? "선픽" : "후픽";
@@ -1789,8 +1936,8 @@ function makeSeriesDetails(records) {
       syncButton.className = "sync-button";
       syncButton.textContent = "Sheets에 저장";
       syncButton.addEventListener("click", () => {
-        if (!githubUser) {
-          showToast("먼저 GitHub 팀 로그인을 해 주세요.", "error");
+        if (!authenticatedUser) {
+          showToast("Google 계정으로 로그인해 주세요.", "error");
           return;
         }
         connectGoogleAndSync(record.id);
@@ -2845,12 +2992,14 @@ function applyGridSeries(gridState) {
 
   const missingInfo = [];
   let autoSavedCount = 0;
+  const autoSavedRecordIds = [];
   importedGames.forEach((game) => {
     const gameKey = String(game.gameNumber);
     const metadata = state.gameMetadata[gameKey];
     if (game.result === "승" || game.result === "패") {
       if (!gameRecordReadinessIssues(game.gameNumber, state.gameDrafts[gameKey], metadata).length) {
-        upsertDraftRecord(game.gameNumber, state.gameDrafts[gameKey], metadata);
+        const record = upsertDraftRecord(game.gameNumber, state.gameDrafts[gameKey], metadata);
+        autoSavedRecordIds.push(record.id);
         autoSavedCount += 1;
       }
     }
@@ -2885,7 +3034,10 @@ function applyGridSeries(gridState) {
   if (!persistState()) throw new Error("가져온 밴픽을 브라우저에 저장하지 못했습니다.");
   renderBoard();
   renderChampions();
-  if (autoSavedCount) renderSavedRecords();
+  if (autoSavedCount) {
+    renderSavedRecords();
+    autoSavedRecordIds.forEach(syncRecordToGoogleSheet);
+  }
 
   const details = missingInfo.length
     ? `\n\n추가 확인/입력 필요:\n${missingInfo.map((item) => `• ${item}`).join("\n")}`
@@ -3259,14 +3411,12 @@ function initForm() {
     else clearFrom(last);
   });
   $("settings-button").addEventListener("click", openSettings);
-  $("github-button").addEventListener("click", startGitHubLogin);
-  $("settings-github-button").addEventListener("click", () => {
-    if (githubUser) {
-      closeSettings();
-      startGitHubLogin();
-    } else {
-      redirectToGitHubLogin();
-    }
+  $("account-button").addEventListener("click", startGoogleLogin);
+  $("settings-account-button").addEventListener("click", startGoogleLogin);
+  $("admin-add-user-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const email = $("admin-user-email").value.trim();
+    if (email) updateAllowedUser(email, "POST");
   });
   $("connect-sheets-button").addEventListener("click", saveSettings);
   $("history-export").addEventListener("click", exportRecords);
@@ -3406,18 +3556,7 @@ async function init() {
   renderHistory();
   renderDraftHistory();
   updateSettingsAuthStatus();
-  const authError = new URLSearchParams(location.search).get("authError");
-  if (authError) {
-    const messages = {
-      access_denied: "GitHub 로그인을 취소했습니다.",
-      not_allowed: "이 GitHub 계정은 스크림 작업 공간에 초대되지 않았습니다.",
-      setup: "GitHub 로그인이 아직 설정되지 않았습니다. 배포 환경 설정을 확인해 주세요.",
-      failed: "GitHub 로그인에 실패했습니다. 잠시 후 다시 시도해 주세요.",
-    };
-    showToast(messages[authError] || "GitHub 로그인이 완료되지 않았습니다.", "error", 5500);
-    history.replaceState(null, "", location.pathname);
-  }
-  await Promise.all([loadChampions(), loadGitHubSession()]);
+  await Promise.all([loadChampions(), loadAuthSession()]);
 }
 
 init();

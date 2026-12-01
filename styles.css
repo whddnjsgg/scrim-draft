@@ -65,9 +65,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .icon-button { width: 33px; height: 33px; display: grid; place-items: center; color: #a4a69e; background: transparent; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 .icon-button svg { width: 16px; height: 16px; }
 .icon-button:hover { color: var(--text); border-color: var(--line-strong); }
-.github-button { display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 11px; color: #171913; background: var(--accent); border: 0; border-radius: 7px; cursor: pointer; font-size: 10px; font-weight: 700; }
-.github-button svg { width: 14px; height: 14px; }
-.github-button:hover, .button-primary:hover { background: var(--accent-strong); }
+.account-button { display: flex; align-items: center; gap: 7px; height: 34px; padding: 0 11px; color: #171913; background: var(--accent); border: 0; border-radius: 7px; cursor: pointer; font-size: 10px; font-weight: 700; }
+.google-mark { color: #4285f4; font: 800 14px Manrope, sans-serif; }
+.account-button:hover, .button-primary:hover { background: var(--accent-strong); }
 
 .view { display: none; padding-top: 40px; }
 .view.active { display: block; }
@@ -476,7 +476,7 @@ kbd { padding: 2px 4px; color: #a1a39b; background: var(--surface-subtle); borde
 .settings-label strong { font-size: 10px; }
 .settings-label small { margin-top: 4px; color: var(--muted); font-size: 8px; }
 .settings-icon { width: 26px; height: 26px; display: grid; place-items: center; background: var(--surface-subtle); border-radius: 6px; }
-.github-icon { color: #e5e6e0; }
+.google-icon { color: #4285f4; font: 800 14px Manrope, sans-serif; }
 .sheets-icon { color: var(--accent); }
 .sheets-settings .settings-label { margin-bottom: 15px; }
 .settings-input-label { display: block; margin: 12px 0 6px; color: #a8aaa2; font-size: 8px; }
@@ -485,6 +485,16 @@ kbd { padding: 2px 4px; color: #a1a39b; background: var(--surface-subtle); borde
 .settings-help { margin-top: 10px; color: #82857b; font-size: 8px; line-height: 1.6; }
 .settings-connect { width: 100%; margin-top: 13px; min-height: 35px; }
 .modal-cancel { width: 100%; margin-top: 9px; text-align: center; }
+.admin-panel { padding: 20px; }
+.admin-panel-heading h2 { font-size: 15px; }
+.admin-panel-heading p { margin-top: 6px; color: var(--muted); font-size: 10px; }
+.admin-add-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; margin: 20px 0 15px; }
+.admin-add-form label { grid-column: 1 / -1; color: #a8aaa2; font-size: 9px; }
+.admin-add-form input { min-width: 0; height: 36px; padding: 0 10px; color: var(--text); background: #131510; border: 1px solid var(--line); border-radius: 6px; font-size: 11px; }
+.admin-user-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.admin-user-list:empty { display: none; }
+.admin-user-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px; padding: 7px 2px; color: var(--text); border-bottom: 1px solid var(--line); font-size: 10px; }
+.admin-role { color: var(--accent); font-size: 9px; }
 .toast-region { position: fixed; z-index: 30; right: 22px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
 .toast { max-width: min(380px, calc(100vw - 32px)); display: flex; align-items: flex-start; gap: 9px; padding: 12px 14px; color: var(--text); background: #252820; border: 1px solid #3b3e34; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.28); font-size: 10px; line-height: 1.55; animation: toast-in .18s ease-out; pointer-events: none; }
 .toast.success { border-color: rgba(201,239,106,.35); }
@@ -519,9 +529,9 @@ kbd { padding: 2px 4px; color: #a1a39b; background: var(--surface-subtle); borde
   .brand { min-width: 0; flex: 1; }
   .brand-context, .brand-divider { display: none; }
   .top-actions { gap: 7px; }
-  .github-button { padding: 0 9px; }
-  .main-nav { order: 3; width: 100%; height: 42px; gap: 20px; }
-  .nav-link { font-size: 10px; }
+  .account-button { padding: 0 9px; }
+  .main-nav { order: 3; width: 100%; height: 42px; gap: 20px; overflow-x: auto; }
+  .nav-link { flex: 0 0 auto; font-size: 10px; }
   .view { padding-top: 28px; }
   .page-heading { align-items: flex-start; flex-direction: column; margin-bottom: 20px; }
   #draft-view { padding-top: 6px; }
@@ -568,8 +578,8 @@ kbd { padding: 2px 4px; color: #a1a39b; background: var(--surface-subtle); borde
   .app-shell { width: calc(100% - 24px); }
   .brand-mark { width: 28px; height: 28px; }
   .brand-name { font-size: 15px; }
-  .github-button { width: 33px; justify-content: center; padding: 0; }
-  .github-button span { display: none; }
+  .account-button { width: 33px; justify-content: center; padding: 0; }
+  .account-button > span:not(.google-mark) { display: none; }
   .main-nav { justify-content: space-between; gap: 5px; }
   .nav-link { padding-right: 1px; padding-left: 1px; font-size: 9px; }
   .page-heading { gap: 12px; }
@@ -579,6 +589,9 @@ kbd { padding: 2px 4px; color: #a1a39b; background: var(--surface-subtle); borde
   h1 { font-size: 21px; }
   .page-subtitle { max-width: 340px; line-height: 1.7; }
   .heading-actions { gap: 9px; }
+  .admin-panel { padding: 14px; }
+  .admin-add-form { grid-template-columns: minmax(0, 1fr); }
+  .admin-add-form label { grid-column: auto; }
   .match-bar { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px 9px; padding: 7px 9px; }
   .date-field, .team-field, .compact-field, .result-field, .game-field { grid-column: span 1; }
   .draft-room { padding: 7px; }
