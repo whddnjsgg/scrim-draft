@@ -74,11 +74,11 @@ let statsOtherPatchesOpen = false;
 const KRX_CL_SCRIM_LEAGUE = "KRX CL 스크림";
 const CHAMPION_RATE_LEAGUES = ["LCK", "LCK CL", "LPL", "WORLDS", "WORLDS Play-In", KRX_CL_SCRIM_LEAGUE];
 const POSITION_MARK_URLS = {
-  TOP: "./assets/position-top.svg",
-  JUNGLE: "./assets/position-jungle.svg",
-  MID: "./assets/position-mid.svg",
-  ADC: "./assets/position-adc.svg",
-  SUPPORT: "./assets/position-support.svg",
+  JUNGLE: "./assets/position-jungle.png",
+  TOP: "./assets/position-top.png",
+  MID: "./assets/position-mid.png",
+  ADC: "./assets/position-adc.png",
+  SUPPORT: "./assets/position-support.png",
 };
 let championRateLeagues = null;
 let championRatePatches = null;
@@ -88,6 +88,7 @@ let championRatePickFilter = "ALL";
 let championRateMatchupPickFilter = "ALL";
 let toastTimer = 0;
 let googleScriptLoad = null;
+let centerPopupReturnFocus = null;
 
 function $(id) {
   return document.getElementById(id);
@@ -152,7 +153,7 @@ function loadState() {
     state = {
       ...DEFAULT_STATE,
       ...saved,
-      ourTeam: "KRX CL",
+      ourTeam: typeof saved.ourTeam === "string" ? saved.ourTeam : DEFAULT_STATE.ourTeam,
       opponentTeam: matchOpponentTeams[currentMatchKey],
       matchOpponentTeams,
       gameNumber,
@@ -213,12 +214,15 @@ function persistState() {
 }
 
 function updateRequiredFieldIndicators() {
+  const missingOurTeam = !$("our-team").value.trim();
   const missingOpponent = !$("opponent-team").value.trim();
-  ["patch-version", "opponent-team", "opponent-team-choice", "blue-team", "first-pick", "match-result"].forEach((id) => {
+  ["our-team", "patch-version", "opponent-team", "opponent-team-choice", "blue-team", "first-pick", "match-result"].forEach((id) => {
     const field = $(id);
-    const missing = id === "opponent-team" || id === "opponent-team-choice"
-      ? missingOpponent
-      : !field.value.trim() || (id !== "patch-version" && field.value === "미정");
+    const missing = id === "our-team"
+      ? missingOurTeam
+      : id === "opponent-team" || id === "opponent-team-choice"
+        ? missingOpponent
+        : !field.value.trim() || (id !== "patch-version" && field.value === "미정");
     field.classList.toggle("field-missing", missing);
     field.setAttribute("aria-invalid", String(missing));
   });
@@ -272,6 +276,7 @@ function showToast(message, type = "success", timeout = 3600) {
 }
 
 function showCenterPopup(message, title = "안내") {
+  if ($("center-popup-modal").hidden) centerPopupReturnFocus = document.activeElement;
   $("center-popup-title").textContent = title;
   $("center-popup-message").textContent = message;
   $("center-popup-modal").hidden = false;
@@ -280,7 +285,12 @@ function showCenterPopup(message, title = "안내") {
 
 function closeCenterPopup() {
   $("center-popup-modal").hidden = true;
-  $("save-button").focus();
+  const canRestoreFocus = centerPopupReturnFocus instanceof HTMLElement
+    && centerPopupReturnFocus.isConnected
+    && !centerPopupReturnFocus.hidden
+    && centerPopupReturnFocus.getClientRects().length > 0;
+  (canRestoreFocus ? centerPopupReturnFocus : $("match-result")).focus();
+  centerPopupReturnFocus = null;
 }
 
 function teamName(team) {
@@ -330,7 +340,7 @@ function excludedChampionIds() {
 
 function getPreferredLane(championId) {
   const index = LANES.findIndex((lane) => poolForLane(lane.id).includes(championId));
-  return index < 0 ? LANES[0] : LANES[index];
+  return index < 0 ? LANES.find((lane) => lane.id === "TOP") : LANES[index];
 }
 
 function makeChampionCard(champion) {
@@ -725,8 +735,7 @@ function syncMetadataFromForm(attemptAutoSave = true) {
   linkedPatchGames(state.gameNumber).forEach((game) => {
     state.gamePatches[String(game)] = state.patchVersion;
   });
-  state.ourTeam = "KRX CL";
-  $("our-team").value = state.ourTeam;
+  state.ourTeam = $("our-team").value.trim();
   state.opponentTeam = $("opponent-team").value.trim();
   state.matchOpponentTeams[String(matchStartGame(state.gameNumber))] = state.opponentTeam;
   state.blueTeam = $("blue-team").value;
@@ -762,14 +771,13 @@ function handleTeamChoice(inputId, selectId) {
 }
 
 function updateTeamChoices() {
-  state.ourTeam = "KRX CL";
   $("our-team").value = state.ourTeam;
   const input = $("opponent-team");
   const select = $("opponent-team-choice");
   const current = input.value.trim();
   const knownTeams = new Set(state.records.map((record) => record.opponentTeam)
-    .filter((name) => name && name !== "KRX CL" && name !== "우리 팀" && name !== "상대 팀"));
-  const names = new Set([...knownTeams, current].filter((name) => name && name !== "KRX CL" && name !== "우리 팀" && name !== "상대 팀"));
+    .filter((name) => name && name !== state.ourTeam && name !== "우리 팀" && name !== "상대 팀"));
+  const names = new Set([...knownTeams, current].filter((name) => name && name !== state.ourTeam && name !== "우리 팀" && name !== "상대 팀"));
   select.replaceChildren(new Option("미정", ""), ...[...names].sort((a, b) => a.localeCompare(b, "ko")).map((name) => new Option(name, name)), new Option("기타 (직접 입력)", "__custom"));
   const matchesKnown = [...select.options].some((option) => option.value === current);
   select.value = !current ? "" : matchesKnown ? current : "__custom";
@@ -809,6 +817,7 @@ function gameRecordReadinessIssues(gameNumber, actions, metadata = metadataForGa
   const redPicks = picks.filter((entry) => entry.team === "RED").length;
   const assignedPositions = picks.filter((entry) => LANES.some((lane) => lane.id === entry.lane)).length;
 
+  if (!state.ourTeam.trim()) issues.push("우리 팀");
   if (!patchVersion.trim()) issues.push("패치 버전");
   if (!opponentTeam.trim()) issues.push("상대 팀");
   if (metadata.blueTeam === "미정") issues.push("블루팀");
@@ -937,11 +946,11 @@ function buildRecord(gameNumber, actions, metadata) {
     patchVersion: state.gamePatches[gameKey] || (gameNumber === state.gameNumber ? state.patchVersion : ""),
     gameNumber,
     seriesId,
-    ourTeam: state.ourTeam || "KRX CL",
+    ourTeam: state.ourTeam || "우리 팀",
     opponentTeam,
     blueTeam: gameMetadata.blueTeam,
-    blueTeamName: blueIsOurs ? state.ourTeam || "KRX CL" : opponentTeam,
-    redTeamName: blueIsOurs ? opponentTeam : state.ourTeam || "KRX CL",
+    blueTeamName: blueIsOurs ? state.ourTeam || "우리 팀" : opponentTeam,
+    redTeamName: blueIsOurs ? opponentTeam : state.ourTeam || "우리 팀",
     firstPick: gameMetadata.firstPick,
     redFirstPick: gameMetadata.firstPick === "후픽" ? "선픽" : "후픽",
     blueSide: gameMetadata.blueTeam,
@@ -1026,44 +1035,6 @@ function pickRoleForTeam(record, teamName) {
   if (teamName === record.blueTeamName) return bluePickRole(record);
   if (teamName === record.redTeamName) return redPickRole(record);
   return null;
-}
-
-function saveDraft() {
-  syncMetadataFromForm(false);
-  const drafts = Object.entries(state.gameDrafts)
-    .filter(([game, actions]) => /^\d+$/.test(game) && Array.isArray(actions))
-    .map(([game, actions]) => [Number(game), actions])
-    .filter(([gameNumber]) => {
-      const result = metadataForGame(gameNumber).result;
-      return result === "승" || result === "패";
-    });
-  if (!drafts.length) {
-    showCenterPopup("기록할 세트가 없습니다.\n결과를 승리 또는 패배로 입력해 주세요.", "기록 저장 안내");
-    return;
-  }
-  for (const [gameNumber, actions] of drafts) {
-    const metadata = metadataForGame(gameNumber);
-    if (!validateGameRecordReadiness(gameNumber, actions, metadata)) return;
-  }
-  const previousRecords = [...state.records];
-  const savedRecords = drafts.map(([gameNumber, actions]) =>
-    upsertDraftRecord(gameNumber, actions, metadataForGame(gameNumber)));
-  if (!persistState()) {
-    state.records = previousRecords;
-    return;
-  }
-  renderSavedRecords();
-  showToast(`이 브라우저에 ${savedRecords.length}개 세트 기록을 저장했습니다.`);
-
-  if (githubUser && state.settings.clientId && state.settings.spreadsheetId) {
-    pendingSyncId = "*";
-    connectGoogleAndSync("*");
-  } else if (!githubUser) {
-    showToast("Google Sheets 공유 저장을 하려면 먼저 GitHub 팀 로그인이 필요합니다.", "error", 4800);
-  } else {
-    openSettings();
-    showToast("Sheets 연동 정보를 입력하면 기록을 공유할 수 있습니다.", "error", 4800);
-  }
 }
 
 function googleScriptReady() {
@@ -2575,11 +2546,44 @@ function exportRecords() {
 function normalizeLane(value) {
   const text = String(value || "").trim().toLowerCase();
   if (["top", "탑", "toplane", "top lane"].includes(text)) return "TOP";
-  if (["jungle", "jng", "정글", "jg"].includes(text)) return "JUNGLE";
+  if (["jungle", "jungler", "jng", "jug", "정글", "jg"].includes(text)) return "JUNGLE";
   if (["mid", "middle", "미드", "미들"].includes(text)) return "MID";
   if (["adc", "bot", "bottom", "원딜", "바텀"].includes(text)) return "ADC";
   if (["support", "sup", "서폿", "서폿터", "supp"].includes(text)) return "SUPPORT";
   return "";
+}
+
+function gridPlayerLaneMap(team) {
+  const players = Array.isArray(team?.players) ? team.players : [];
+  const supportItems = new Set(["bloodsong", "dream maker", "celestial opposition", "solstice sleigh", "zaz'zak's realmspike"]);
+  const lanes = new Map();
+  players.forEach((player) => {
+    const roles = Array.isArray(player.roles) ? player.roles : player.roles ? [player.roles] : [];
+    const explicitLane = roles.map((role) => normalizeLane(
+      typeof role === "object" ? role?.name || role?.lane || role?.role : role
+    )).find(Boolean);
+    if (explicitLane) {
+      lanes.set(player, explicitLane);
+      return;
+    }
+
+    const itemNames = (Array.isArray(player.inventory?.items) ? player.inventory.items : [])
+      .map((item) => String(item?.name || "").trim().toLowerCase());
+    const questLanes = new Set();
+    if (itemNames.includes("top lane quest reward")) questLanes.add("TOP");
+    const neutralMinions = (Array.isArray(player.unitKills) ? player.unitKills : [])
+      .filter((entry) => String(entry?.unitName || "").toLowerCase() === "neutralminion")
+      .reduce((total, entry) => total + (Number(entry.count) || 0), 0);
+    if (itemNames.includes("jungle quest reward") || neutralMinions >= 50) questLanes.add("JUNGLE");
+    if (itemNames.includes("mid lane quest reward")) questLanes.add("MID");
+    if (itemNames.some((name) => supportItems.has(name))) questLanes.add("SUPPORT");
+    if (questLanes.size === 1) lanes.set(player, [...questLanes][0]);
+  });
+
+  const usedLanes = new Set(lanes.values());
+  const unassignedPlayers = players.filter((player) => !lanes.has(player));
+  if (unassignedPlayers.length === 1 && !usedLanes.has("ADC")) lanes.set(unassignedPlayers[0], "ADC");
+  return lanes;
 }
 
 function resolveGridChampion(value) {
@@ -2620,7 +2624,277 @@ function championText(value) {
   return "";
 }
 
-function applyGridRows(rows) {
+function normalizedTeamName(value) {
+  return String(value || "").toLocaleLowerCase("ko").replace(/[^a-z0-9가-힣]/g, "");
+}
+
+function prepareGridGameImport(game, fallbackGameNumber, knownOpponentName, seriesPatch) {
+  const gameNumber = Number.isInteger(Number(game.sequenceNumber)) && Number(game.sequenceNumber) > 0
+    ? Number(game.sequenceNumber)
+    : fallbackGameNumber;
+  const gameTeams = Array.isArray(game.teams) ? game.teams : [];
+  const teamForDrafter = (drafterId) => gameTeams.find((team) => String(team.id) === String(drafterId));
+  const sideFor = (action) => {
+    const side = String(teamForDrafter(action.drafter?.id)?.side || "").toLowerCase();
+    return side === "red" || side === "blue" ? side.toUpperCase() : "";
+  };
+  const sequenceOneAction = game.draftActions.find((action) => Number(action.sequenceNumber) === 1);
+  const firstPickSide = sequenceOneAction ? sideFor(sequenceOneAction) : "";
+  const firstPick = firstPickSide ? firstPickSide === "BLUE" ? "선픽" : "후픽" : "미정";
+  const firstSide = firstPick === "후픽" ? "RED" : "BLUE";
+  const secondSide = firstSide === "BLUE" ? "RED" : "BLUE";
+  const order = DRAFT_SEQUENCE.map(({ kind, team }) => ({
+    kind,
+    team: team === "FIRST" ? firstSide : secondSide,
+  }));
+  const playerLanes = new Map(gameTeams.map((team) => [team, gridPlayerLaneMap(team)]));
+  const actions = Array(20).fill(null);
+  const stages = [
+    { kind: "BAN", indices: [0, 1, 2, 3, 4, 5] },
+    { kind: "PICK", indices: [6, 7, 8, 9, 10, 11] },
+    { kind: "BAN", indices: [12, 13, 14, 15] },
+    { kind: "PICK", indices: [16, 17, 18, 19] },
+  ];
+  const importedCounts = { total: 0, bans: 0, picks: 0, positions: 0, invalidSides: 0 };
+  const missingChampions = [];
+  const assignedLanes = { BLUE: new Set(), RED: new Set() };
+  let stageIndex = 0;
+  let sawPick = false;
+  let sawLateBan = false;
+  const sortedActions = [...game.draftActions]
+    .sort((a, b) => Number(a.sequenceNumber) - Number(b.sequenceNumber));
+
+  sortedActions.forEach((sourceAction) => {
+    const kind = String(sourceAction.type || "").toUpperCase();
+    if (kind !== "PICK" && kind !== "BAN") return;
+    if (kind === "PICK") {
+      if (sawLateBan) stageIndex = 3;
+      else {
+        sawPick = true;
+        stageIndex = 1;
+      }
+    } else if (sawPick) {
+      sawLateBan = true;
+      stageIndex = 2;
+    }
+
+    const side = sideFor(sourceAction);
+    if (!side) {
+      importedCounts.invalidSides += 1;
+      return;
+    }
+    const team = teamForDrafter(sourceAction.drafter?.id);
+    const draftableName = sourceAction.draftable?.name || sourceAction.draftable?.id;
+    const draftableChampion = resolveGridChampion(draftableName);
+    const draftableId = sourceAction.draftable?.id;
+    const player = kind === "PICK"
+      ? team?.players?.find((entry) => {
+        const character = entry.character || {};
+        const characterChampion = resolveGridChampion(character.name);
+        return (draftableChampion && characterChampion?.id === draftableChampion.id)
+          || (draftableId && String(character.id) === String(draftableId))
+          || (draftableName && normalizedTeamName(character.name) === normalizedTeamName(draftableName));
+      })
+      : null;
+    const champion = resolveGridChampion(player?.character?.name || draftableName);
+    if (!champion) {
+      if (draftableName || kind === "PICK") missingChampions.push(draftableName || `GAME ${gameNumber} ${side} 픽`);
+      return;
+    }
+
+    const stage = stages[stageIndex];
+    const slotIndex = stage.indices.find((index) =>
+      !actions[index] && order[index].kind === kind && order[index].team === side
+    );
+    if (slotIndex === undefined) return;
+    let lane = null;
+    if (kind === "PICK") {
+      const candidate = player ? playerLanes.get(team)?.get(player) : "";
+      if (candidate && !assignedLanes[side].has(candidate)) {
+        lane = candidate;
+        assignedLanes[side].add(candidate);
+        importedCounts.positions += 1;
+      }
+      importedCounts.picks += 1;
+    } else {
+      importedCounts.bans += 1;
+    }
+    actions[slotIndex] = { id: champion.id, kind, team: side, lane };
+    importedCounts.total += 1;
+  });
+
+  if (!importedCounts.total) {
+    const detail = missingChampions.length ? ` 확인할 수 없는 챔피언: ${[...new Set(missingChampions)].join(", ")}` : "";
+    throw new Error(`GAME ${gameNumber} Grid 밴픽을 적용하지 못했습니다.${detail}`);
+  }
+
+  const blueTeam = gameTeams.find((team) => String(team.side).toLowerCase() === "blue");
+  const redTeam = gameTeams.find((team) => String(team.side).toLowerCase() === "red");
+  const blueTeamName = String(blueTeam?.name || "");
+  const redTeamName = String(redTeam?.name || "");
+  const ourName = normalizedTeamName(state.ourTeam);
+  const blueName = normalizedTeamName(blueTeamName);
+  const redName = normalizedTeamName(redTeamName);
+  const ourSide = blueName === ourName ? "BLUE"
+    : redName === ourName ? "RED"
+      : knownOpponentName && blueName === knownOpponentName ? "RED"
+        : knownOpponentName && redName === knownOpponentName ? "BLUE"
+          : "";
+  const winner = gameTeams.find((team) => team.won === true || String(team.won).toLowerCase() === "true");
+  const blueTeamValue = ourSide ? ourSide === "BLUE" ? "OUR" : "OPPONENT" : "미정";
+  const opponentTeam = ourSide ? ourSide === "BLUE" ? redTeamName : blueTeamName : "";
+  const ourGridTeam = ourSide === "BLUE" ? blueTeam : ourSide === "RED" ? redTeam : null;
+  const result = ourSide && winner
+    ? winner === ourGridTeam ? "승" : "패"
+    : "미정";
+  const titleVersion = typeof game.titleVersion === "string" ? game.titleVersion : game.titleVersion?.name || "";
+  const sourcePatch = game.patchVersion || game.patch || seriesPatch;
+  const patchVersion = titleVersion || (typeof sourcePatch === "string" ? sourcePatch : sourcePatch?.name || sourcePatch?.version || "");
+  return {
+    gameNumber,
+    actions,
+    blueTeamName,
+    redTeamName,
+    blueTeam: blueTeamValue,
+    opponentTeam,
+    firstPick,
+    result,
+    winner: Boolean(winner),
+    ourSide,
+    patchVersion: String(patchVersion || ""),
+    startedAt: game.startedAt || "",
+    importedCounts,
+    missingChampions,
+  };
+}
+
+function applyGridSeries(gridState) {
+  const sourceGames = gridState.games.map((game, index) => ({
+    game,
+    gameNumber: Number.isInteger(Number(game.sequenceNumber)) && Number(game.sequenceNumber) > 0
+      ? Number(game.sequenceNumber)
+      : index + 1,
+  })).filter(({ game }) => Array.isArray(game.draftActions) && game.draftActions.length);
+  if (!sourceGames.length) throw new Error("Grid 파일에서 밴픽 데이터가 있는 세트를 찾지 못했습니다.");
+
+  const gameNumbers = sourceGames.map(({ gameNumber }) => gameNumber);
+  if (new Set(gameNumbers).size !== gameNumbers.length) {
+    throw new Error("Grid 파일에 중복된 세트 sequenceNumber가 있습니다.");
+  }
+  sourceGames.sort((a, b) => a.gameNumber - b.gameNumber);
+
+  const importedSeriesId = String(gridState.id || "");
+  const sameSeries = Boolean(importedSeriesId && importedSeriesId === state.seriesId);
+  const knownOpponentName = sameSeries ? normalizedTeamName(state.opponentTeam) : "";
+  const seriesPatch = gridState.patchVersion || gridState.patch;
+  const importedGames = sourceGames.map(({ game, gameNumber }) =>
+    prepareGridGameImport(game, gameNumber, knownOpponentName, seriesPatch));
+  const firstGame = importedGames[0];
+  const newSeriesId = importedSeriesId || (typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+
+  if (!sameSeries) {
+    state.gameDrafts = {};
+    state.gameDraftHistory = {};
+    state.gamePatches = {};
+    state.matchOpponentTeams = {};
+    state.gameMetadata = {};
+    state.gameResults = {};
+    state.seriesUsed = {};
+  }
+  state.seriesId = newSeriesId;
+  state.gameNumber = firstGame.gameNumber;
+  state.actions = Array(20).fill(null);
+  state.actionHistory = [];
+
+  const startedAt = firstGame.startedAt || gridState.startedAt;
+  if (startedAt) {
+    const matchDate = new Date(startedAt);
+    if (!Number.isNaN(matchDate.getTime())) {
+      state.date = `${matchDate.getFullYear()}-${String(matchDate.getMonth() + 1).padStart(2, "0")}-${String(matchDate.getDate()).padStart(2, "0")}`;
+    }
+  }
+
+  importedGames.forEach((game) => {
+    const gameKey = String(game.gameNumber);
+    state.gameDrafts[gameKey] = game.actions.map((entry) => entry ? { ...entry } : null);
+    state.gameDraftHistory[gameKey] = game.actions.flatMap((entry, index) => entry ? [index] : []);
+    state.gamePatches[gameKey] = game.patchVersion;
+    state.gameMetadata[gameKey] = normalizeGameMetadata(game);
+    state.gameResults[gameKey] = game.result;
+    state.matchOpponentTeams[String(matchStartGame(game.gameNumber))] = game.opponentTeam;
+  });
+
+  importedGames.forEach((game) => {
+    const gameKey = String(game.gameNumber);
+    const matchStart = matchStartGame(game.gameNumber);
+    const previousPicks = Object.entries(state.gameDrafts)
+      .filter(([number]) => Number(number) >= matchStart && Number(number) < game.gameNumber)
+      .flatMap(([, actions]) => actions.filter((entry) => entry?.kind === "PICK").map((entry) => entry.id));
+    state.seriesUsed[gameKey] = [...new Set(previousPicks)];
+  });
+
+  state.actions = state.gameDrafts[String(state.gameNumber)].map((entry) => entry ? { ...entry } : null);
+  state.actionHistory = [...state.gameDraftHistory[String(state.gameNumber)]];
+  state.patchVersion = state.gamePatches[String(state.gameNumber)] || "";
+  state.opponentTeam = state.matchOpponentTeams[String(matchStartGame(state.gameNumber))] || "";
+  state.blueTeam = firstGame.blueTeam;
+  state.firstPick = firstGame.firstPick;
+  state.result = firstGame.result;
+
+  const missingInfo = [];
+  let autoSavedCount = 0;
+  importedGames.forEach((game) => {
+    const gameKey = String(game.gameNumber);
+    const metadata = state.gameMetadata[gameKey];
+    if (game.result === "승" || game.result === "패") {
+      if (!gameRecordReadinessIssues(game.gameNumber, state.gameDrafts[gameKey], metadata).length) {
+        upsertDraftRecord(game.gameNumber, state.gameDrafts[gameKey], metadata);
+        autoSavedCount += 1;
+      }
+    }
+    const report = (message) => missingInfo.push(`GAME ${game.gameNumber}: ${message}`);
+    if (!game.patchVersion) report("패치 버전이 파일에 없습니다.");
+    if (!game.blueTeamName || !game.redTeamName) report("블루팀/레드팀 이름이 없습니다.");
+    if (!game.ourSide) report(`우리 팀 이름을 확인해 주세요 (${[game.blueTeamName, game.redTeamName].filter(Boolean).join(" / ") || "팀 이름 없음"}).`);
+    if (!game.firstPick || game.firstPick === "미정") report("sequenceNumber 1의 진영을 확인할 수 없습니다.");
+    if (!game.winner || !game.ourSide) report("우리 팀 기준 승/패 결과를 확인할 수 없습니다.");
+    if (game.importedCounts.positions < game.importedCounts.picks) {
+      report(`픽 포지션 ${game.importedCounts.picks - game.importedCounts.positions}개를 자동 분류하지 못했습니다.`);
+    }
+    if (game.importedCounts.bans < 10) report(`밴 ${game.importedCounts.bans}/10개만 파일에 있습니다.`);
+    if (game.importedCounts.invalidSides) report(`팀 진영을 확인할 수 없는 액션 ${game.importedCounts.invalidSides}개를 건너뛰었습니다.`);
+    if (game.missingChampions.length) {
+      report(`인식할 수 없는 챔피언: ${[...new Set(game.missingChampions)].join(", ")}`);
+    }
+  });
+
+  const skippedGames = gridState.games.length - sourceGames.length;
+  if (skippedGames) missingInfo.push(`밴픽 액션이 없어 건너뛴 세트 ${skippedGames}개`);
+  $("match-date").value = state.date;
+  $("patch-version").value = state.patchVersion;
+  $("our-team").value = state.ourTeam;
+  $("opponent-team").value = state.opponentTeam;
+  $("blue-team").value = state.blueTeam;
+  $("first-pick").value = state.firstPick;
+  $("match-result").value = state.result;
+  updateTeamChoices();
+  updateRequiredFieldIndicators();
+  updateGameLabel();
+  if (!persistState()) throw new Error("가져온 밴픽을 브라우저에 저장하지 못했습니다.");
+  renderBoard();
+  renderChampions();
+  if (autoSavedCount) renderSavedRecords();
+
+  const details = missingInfo.length
+    ? `\n\n추가 확인/입력 필요:\n${missingInfo.map((item) => `• ${item}`).join("\n")}`
+    : "\n\n밴픽과 팀 정보가 모두 확인되었습니다.";
+  const savedNotice = autoSavedCount ? ` 기록 ${autoSavedCount}세트를 자동 저장했습니다.` : "";
+  showCenterPopup(`Grid에서 ${importedGames.length}세트 밴픽을 불러왔습니다.${savedNotice}${details}`, missingInfo.length ? "가져오기 완료 · 확인 필요" : "그리드 가져오기 완료");
+}
+
+function applyLegacyGridRows(rows) {
   if (!rows.length) throw new Error("그리드 JSON 데이터가 없거나 JSONL 형식이 올바르지 않습니다.");
   if (!championList.length) throw new Error("챔피언 데이터를 불러온 뒤 다시 시도해 주세요.");
   const gridRow = rows.find((item) => item?.seriesState && Array.isArray(item.seriesState.games)) || rows[0];
@@ -2629,19 +2903,40 @@ function applyGridRows(rows) {
     ? gridState.games.find((game) => Array.isArray(game.draftActions) && game.draftActions.length) || gridState.games[0]
     : null;
   if (gridGame && Array.isArray(gridGame.draftActions)) {
+    const importedGameNumber = Number(gridGame.sequenceNumber);
+    if (Number.isInteger(importedGameNumber) && importedGameNumber > 0) state.gameNumber = importedGameNumber;
     const gameTeams = Array.isArray(gridGame.teams) ? gridGame.teams : [];
-    const seriesTeams = Array.isArray(gridState.teams) ? gridState.teams : [];
     const teamForDrafter = (drafterId) => gameTeams.find((team) => String(team.id) === String(drafterId));
     const sideFor = (action) => {
       const team = teamForDrafter(action.drafter?.id);
       const side = String(team?.side || "").toLowerCase();
       return side === "red" || side === "blue" ? side.toUpperCase() : "";
     };
-    const firstPickAction = [...gridGame.draftActions]
-      .sort((a, b) => Number(a.sequenceNumber) - Number(b.sequenceNumber))
-      .find((action) => String(action.type).toLowerCase() === "pick");
+    const playerLaneForAction = (sourceAction, team) => {
+      const championName = sourceAction.draftable?.name || sourceAction.draftable?.id;
+      const championId = resolveGridChampion(championName)?.id;
+      const player = team?.players?.find((entry) => resolveGridChampion(entry.character?.name)?.id === championId);
+      if (!player) return "";
+      const roleValues = [
+        sourceAction.lane,
+        sourceAction.role,
+        typeof sourceAction.position === "string" ? sourceAction.position : sourceAction.position?.lane || sourceAction.position?.role,
+        sourceAction.draftable?.lane,
+        sourceAction.draftable?.role,
+        sourceAction.draftable?.position,
+        player.lane,
+        player.role,
+        typeof player.position === "string" ? player.position : player.position?.lane || player.position?.role,
+        ...(Array.isArray(player.roles) ? player.roles : [player.roles]),
+      ];
+      const lanes = [...new Set(roleValues.map((value) =>
+        normalizeLane(typeof value === "object" ? value?.name || value?.lane || value?.role : value)
+      ).filter(Boolean))];
+      return lanes.length === 1 ? lanes[0] : "";
+    };
+    const firstPickAction = gridGame.draftActions.find((action) => Number(action.sequenceNumber) === 1);
     const firstPickSide = firstPickAction ? sideFor(firstPickAction) : "";
-    if (firstPickSide) state.firstPick = firstPickSide === "BLUE" ? "선픽" : "후픽";
+    state.firstPick = firstPickSide ? firstPickSide === "BLUE" ? "선픽" : "후픽" : "미정";
 
     const order = draftOrder();
     const actions = Array(20).fill(null);
@@ -2655,7 +2950,11 @@ function applyGridRows(rows) {
     let sawPick = false;
     let sawLateBan = false;
     let imported = 0;
+    let importedBans = 0;
+    let importedPicks = 0;
+    let importedPositions = 0;
     const missingChampions = [];
+    const assignedLanes = { BLUE: new Set(), RED: new Set() };
     const sortedDraftActions = [...gridGame.draftActions]
       .sort((a, b) => Number(a.sequenceNumber) - Number(b.sequenceNumber));
     sortedDraftActions.forEach((sourceAction) => {
@@ -2684,7 +2983,19 @@ function applyGridRows(rows) {
         !actions[index] && order[index].kind === kind && order[index].team === side
       );
       if (slotIndex === undefined) return;
-      actions[slotIndex] = { id: champion.id, kind, team: side, lane: null };
+      let lane = null;
+      if (kind === "PICK") {
+        const candidate = playerLaneForAction(sourceAction, teamForDrafter(sourceAction.drafter?.id));
+        if (candidate && !assignedLanes[side].has(candidate)) {
+          lane = candidate;
+          assignedLanes[side].add(candidate);
+          importedPositions += 1;
+        }
+        importedPicks += 1;
+      } else {
+        importedBans += 1;
+      }
+      actions[slotIndex] = { id: champion.id, kind, team: side, lane };
       imported += 1;
     });
     if (!imported) {
@@ -2694,33 +3005,93 @@ function applyGridRows(rows) {
 
     const blueTeam = gameTeams.find((team) => String(team.side).toLowerCase() === "blue");
     const redTeam = gameTeams.find((team) => String(team.side).toLowerCase() === "red");
-    const teamsById = [...gameTeams, ...seriesTeams];
+    const teamsById = gameTeams;
     const findTeamName = (team) => teamsById.find((entry) => String(entry.id) === String(team?.id))?.name || team?.name || "";
     const blueTeamName = findTeamName(blueTeam);
     const redTeamName = findTeamName(redTeam);
-    const ourSide = blueTeamName === state.ourTeam ? "BLUE" : redTeamName === state.ourTeam ? "RED" : "";
+    const normalizedTeamName = (name) => String(name || "").toLocaleLowerCase("ko").replace(/[^a-z0-9가-힣]/g, "");
+    const ourName = normalizedTeamName(state.ourTeam);
+    const blueName = normalizedTeamName(blueTeamName);
+    const redName = normalizedTeamName(redTeamName);
+    const importedSeriesId = String(gridState.id || "");
+    const knownOpponentName = importedSeriesId && importedSeriesId === state.seriesId
+      ? normalizedTeamName(state.opponentTeam)
+      : "";
+    const ourSide = blueName === ourName ? "BLUE"
+      : redName === ourName ? "RED"
+        : knownOpponentName && blueName === knownOpponentName ? "RED"
+          : knownOpponentName && redName === knownOpponentName ? "BLUE"
+            : "";
+    const winner = gameTeams.find((team) => team.won === true);
     if (ourSide) {
       state.blueTeam = ourSide === "BLUE" ? "OUR" : "OPPONENT";
       state.opponentTeam = ourSide === "BLUE" ? redTeamName : blueTeamName;
-      $("blue-team").value = state.blueTeam;
-      $("opponent-team").value = state.opponentTeam;
-      updateTeamChoices();
+      const ownGridTeam = ourSide === "BLUE" ? blueTeam : redTeam;
+      state.result = winner ? String(winner.id) === String(ownGridTeam?.id) ? "승" : "패" : "미정";
+    } else {
+      state.blueTeam = "미정";
+      state.opponentTeam = "";
+      state.result = "미정";
     }
+    const titleVersion = typeof gridGame.titleVersion === "string"
+      ? gridGame.titleVersion
+      : gridGame.titleVersion?.name || "";
+    const sourcePatch = gridState.patchVersion || gridState.patch;
+    const patchVersion = titleVersion || (typeof sourcePatch === "string"
+      ? sourcePatch
+      : sourcePatch?.name || sourcePatch?.version || "");
+    if (patchVersion) {
+      state.patchVersion = String(patchVersion);
+      linkedPatchGames(state.gameNumber).forEach((game) => {
+        state.gamePatches[String(game)] = state.patchVersion;
+      });
+    } else {
+      state.patchVersion = "";
+      linkedPatchGames(state.gameNumber).forEach((game) => {
+        state.gamePatches[String(game)] = "";
+      });
+    }
+    $("patch-version").value = state.patchVersion;
+    $("opponent-team").value = state.opponentTeam;
+    $("blue-team").value = state.blueTeam;
+    $("first-pick").value = state.firstPick;
+    $("match-result").value = state.result;
+    updateGameLabel();
+    const startedAt = gridGame.startedAt || gridState.startedAt;
+    if (startedAt) {
+      const matchDate = new Date(startedAt);
+      if (!Number.isNaN(matchDate.getTime())) {
+        state.date = `${matchDate.getFullYear()}-${String(matchDate.getMonth() + 1).padStart(2, "0")}-${String(matchDate.getDate()).padStart(2, "0")}`;
+        $("match-date").value = state.date;
+      }
+    }
+    state.seriesId = importedSeriesId || state.seriesId || "";
+    state.matchOpponentTeams[String(matchStartGame(state.gameNumber))] = state.opponentTeam;
     state.actions = actions;
     state.actionHistory = actions.flatMap((entry, index) => entry ? [index] : []);
-    state.result = "미정";
-    $("match-result").value = state.result;
-    $("first-pick").value = state.firstPick;
     state.gameMetadata[String(state.gameNumber)] = currentMetadataFromForm();
+    state.gameResults[String(state.gameNumber)] = state.result;
+    updateTeamChoices();
     updateRequiredFieldIndicators();
-    persistState();
+    if (!persistState()) throw new Error("가져온 밴픽을 브라우저에 저장하지 못했습니다.");
     renderBoard();
     renderChampions();
-    const skipped = missingChampions.length
-      ? `\n확인하지 못한 챔피언은 건너뛰었습니다: ${[...new Set(missingChampions)].join(", ")}`
-      : "";
-    const teamNote = ourSide ? "" : "\n블루팀·상대팀 정보는 앱에서 직접 확인해 주세요.";
-    showCenterPopup(`Grid 밴픽을 불러왔습니다.\n${imported}개 액션을 적용했습니다.${skipped}${teamNote}\n포지션 정보는 샘플에 없어 픽 카드에서 지정해 주세요.`, "그리드 가져오기 완료");
+    const missingInfo = [];
+    if (!patchVersion) missingInfo.push("패치 버전");
+    if (!blueTeamName || !redTeamName) missingInfo.push("블루팀/레드팀 이름");
+    if (!ourSide) missingInfo.push(`우리 팀과 Grid 팀 연결 및 상대 팀 선택 (${[blueTeamName, redTeamName].filter(Boolean).join(" / ") || "팀 이름 없음"})`);
+    if (!firstPickSide) missingInfo.push("블루팀 선후픽");
+    if (!winner || !ourSide) missingInfo.push("우리 팀 기준 승/패 결과");
+    if (importedPositions < importedPicks) {
+      missingInfo.push(`픽 카드 포지션 ${importedPicks - importedPositions}개 (Grid 파일에 포지션 역할 정보 없음)`);
+    }
+    if (importedBans < 10) missingInfo.push(`밴 ${10 - importedBans}개 (파일에 ${importedBans}/10개 포함)`);
+    if (missingChampions.length) missingInfo.push(`인식할 수 없는 챔피언: ${[...new Set(missingChampions)].join(", ")}`);
+    maybeAutoSaveCurrentGame();
+    const missingText = missingInfo.length
+      ? `\n\n추가 확인/입력 필요:\n${missingInfo.map((item) => `• ${item}`).join("\n")}`
+      : "\n\n밴픽과 기록 정보가 모두 확인되었습니다.";
+    showCenterPopup(`Grid 밴픽 ${imported}개 액션을 불러왔습니다.${missingText}`, missingInfo.length ? "가져오기 완료 · 확인 필요" : "그리드 가져오기 완료");
     return;
   }
   const row = rows.find((item) => {
@@ -2731,7 +3102,8 @@ function applyGridRows(rows) {
   const blueTeam = row.blueTeam || row.blue_team || row.blueTeamName || row.blueSide || "";
   const redTeam = row.redTeam || row.red_team || row.redTeamName || row.redSide || "";
   if (typeof blueTeam === "string" && blueTeam.trim()) {
-    state.blueTeam = blueTeam.trim() === "KRX CL" ? "OUR" : "OPPONENT";
+    const normalizeTeamName = (name) => String(name || "").toLocaleLowerCase("ko").replace(/[^a-z0-9가-힣]/g, "");
+    state.blueTeam = normalizeTeamName(blueTeam) === normalizeTeamName(state.ourTeam) ? "OUR" : "OPPONENT";
   }
 
   const firstPick = row.firstPick || row.first_pick || row.sideFirstPick || row.blueFirstPick;
@@ -2787,6 +3159,17 @@ function applyGridRows(rows) {
   showCenterPopup(`그리드 파일을 불러왔습니다.\n${filled}개 슬롯에 데이터를 적용했습니다.`, "그리드 가져오기 완료");
 }
 
+function applyGridRows(rows) {
+  if (!rows.length) throw new Error("그리드 JSON 데이터가 없거나 JSONL 형식이 올바르지 않습니다.");
+  if (!championList.length) throw new Error("챔피언 데이터를 불러온 뒤 다시 시도해 주세요.");
+  const gridRow = rows.find((item) => item?.seriesState && Array.isArray(item.seriesState.games));
+  if (gridRow) {
+    applyGridSeries(gridRow.seriesState);
+    return;
+  }
+  applyLegacyGridRows(rows);
+}
+
 async function importGridFile(file) {
   try {
     let text = "";
@@ -2828,20 +3211,16 @@ function initForm() {
   $("blue-team").value = state.blueTeam;
   $("first-pick").value = state.firstPick;
   $("match-result").value = state.result;
-  $("our-team").value = "KRX CL";
-  if ((state.result === "승" || state.result === "패")
-      && gameRecordReadinessIssues(state.gameNumber, state.actions, currentMetadataFromForm()).length) {
-    state.result = "미정";
-    $("match-result").value = state.result;
-    persistState();
-  }
   updateRequiredFieldIndicators();
   updateTeamChoices();
   updateGameLabel();
 
-  ["match-date", "patch-version", "opponent-team", "blue-team", "first-pick"].forEach((id) => {
+  ["match-date", "patch-version", "our-team", "opponent-team", "blue-team", "first-pick"].forEach((id) => {
     $(id).addEventListener("input", () => syncMetadataFromForm(false));
-    $(id).addEventListener("change", () => syncMetadataFromForm());
+    $(id).addEventListener("change", () => {
+      syncMetadataFromForm();
+      if (id === "our-team") updateTeamChoices();
+    });
   });
   $("match-result").addEventListener("input", () => syncMetadataFromForm(false));
   $("match-result").addEventListener("change", () => {
@@ -2849,11 +3228,9 @@ function initForm() {
     if (state.result !== "승" && state.result !== "패") return;
     const issues = gameRecordReadinessIssues(state.gameNumber, state.actions, currentMetadataFromForm());
     if (issues.length) {
-      state.result = "미정";
-      $("match-result").value = state.result;
       updateRequiredFieldIndicators();
       persistState();
-      showCenterPopup(`GAME ${state.gameNumber}: 결과를 입력하려면 아래 항목을 먼저 설정해 주세요.\n\n${issues.map((issue) => `• ${issue}`).join("\n")}\n\n결과는 미정으로 되돌렸습니다. 항목 설정 후 다시 선택해 주세요.`, "결과 입력 안내");
+      showCenterPopup(`GAME ${state.gameNumber}: 기록을 자동 저장하기 전에 아래 항목을 설정해 주세요.\n\n${issues.map((issue) => `• ${issue}`).join("\n")}\n\n결과는 입력한 값으로 유지되며, 필수 정보가 모두 준비되면 기록이 자동 저장됩니다.`, "기록 준비 안내");
       return;
     }
     maybeAutoSaveCurrentGame(true);
@@ -2862,7 +3239,6 @@ function initForm() {
 
   document.querySelectorAll(".nav-link").forEach((button) => button.addEventListener("click", () => setView(button.dataset.view)));
   $("history-shortcut").addEventListener("click", () => setView("history"));
-  $("save-button").addEventListener("click", saveDraft);
   $("grid-import-input").addEventListener("change", (event) => {
     const file = event.target.files?.[0];
     if (file) importGridFile(file);

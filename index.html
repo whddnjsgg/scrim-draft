@@ -69,10 +69,9 @@
             <div class="heading-actions">
               <span class="draft-saved" id="saved-indicator"><span class="save-check">✓</span> 자동 저장됨</span>
               <button class="button button-outline" id="new-series-button">새 스크림</button>
-              <label class="button button-outline grid-import-button" for="grid-import-input">그리드 파일 불러오기</label>
+              <label class="button button-outline grid-import-button" for="grid-import-input" title="밴픽·패치·경기 결과 정보를 자동 입력하고 원본에 없는 정보는 안내합니다.">그리드 파일 불러오기</label>
               <input id="grid-import-input" type="file" accept=".jsonl,.json,.zip" hidden />
               <button class="button button-outline" id="history-shortcut">기록 보기</button>
-              <button class="button button-primary" id="save-button"><span>기록 저장</span><span aria-hidden="true">↗</span></button>
             </div>
           </div>
 
@@ -86,9 +85,8 @@
               <input id="patch-version" type="text" maxlength="16" placeholder="26.16" />
             </div>
             <div class="match-field team-field">
-              <label>우리 팀</label>
-              <span class="derived-team">KRX CL</span>
-              <input id="our-team" type="text" value="KRX CL" hidden />
+              <label for="our-team">우리 팀</label>
+              <input id="our-team" type="text" value="KRX CL" maxlength="32" placeholder="팀 이름 입력" />
             </div>
             <span class="versus-mark">VS</span>
             <div class="match-field team-field">
