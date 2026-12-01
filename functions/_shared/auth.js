@@ -3,6 +3,7 @@ const STATE_COOKIE = "scrimlab_oauth_state";
 const SESSION_SECONDS = 8 * 60 * 60;
 const USER_LIST_KEY = "allowed-users";
 export const ADMIN_EMAIL = "whddnjsgg@gmail.com";
+const ALLOWED_DOMAINS = ["@drx.gg"];
 
 function encodeBase64Url(value) {
   const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
@@ -57,6 +58,7 @@ export async function isAuthorizedEmail(email, env) {
   const normalized = normalizeEmail(email);
   if (!normalized) return false;
   if (normalized === ADMIN_EMAIL) return true;
+  if (ALLOWED_DOMAINS.some((domain) => normalized.endsWith(domain))) return true;
   if (!env.AUTH_USERS) return false;
   return (await readAllowedEmails(env)).includes(normalized);
 }
