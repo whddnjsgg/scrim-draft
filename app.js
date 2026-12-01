@@ -74,11 +74,11 @@ let statsOtherPatchesOpen = false;
 const KRX_CL_SCRIM_LEAGUE = "KRX CL 스크림";
 const CHAMPION_RATE_LEAGUES = ["LCK", "LCK CL", "LPL", "WORLDS", "WORLDS Play-In", KRX_CL_SCRIM_LEAGUE];
 const POSITION_MARK_URLS = {
-  TOP: "https://i.namu.wiki/i/ABCLANkzGeoeM_51DAEPIcr2IAlUFAWEzz-latdLWCRZ1iANpfsglSPZv0h6VN_c_Zh7Cziuj9Aa8uPqGPc9Qw.svg",
-  JUNGLE: "https://i.namu.wiki/i/vdB6LIpn-SJH7fAdwIZZ_EPFQCc04csy2Jh7Th4ghWJCLvwY5vs2_ZdEOn4upMf-IZKSVirlfrWbsjNLjxjJDQ.svg",
-  MID: "https://i.namu.wiki/i/mkXW46U4APhpuJJdXrmCTVRSkzpllbQdhNIaqMdrEXLshj160CnkffpGe-r4samXb4Y_PaTAN0uhCFRYm1mkHA.svg",
-  ADC: "https://i.namu.wiki/i/-ONzp2g6sT6Fgft9enudP1wwgLw3uUSTlD2vmCYwllEAcDLOP0FXhhvG2rZ9j6DjHJw00heea-c4fCx3S53I5g.svg",
-  SUPPORT: "https://i.namu.wiki/i/j3LfArsVRnWOIt1OS_MXf2yWTL0c2-XYAxHPR2v6MYWfQH4amWS1o9J1LimlNVLn2rRNmFiOj8K-plOzMJHRyA.svg",
+  TOP: "./assets/position-top.svg",
+  JUNGLE: "./assets/position-jungle.svg",
+  MID: "./assets/position-mid.svg",
+  ADC: "./assets/position-adc.svg",
+  SUPPORT: "./assets/position-support.svg",
 };
 let championRateLeagues = null;
 let championRatePatches = null;
@@ -269,6 +269,18 @@ function showToast(message, type = "success", timeout = 3600) {
   toastTimer = window.setTimeout(() => {
     if (toast.parentElement === region) toast.remove();
   }, timeout);
+}
+
+function showCenterPopup(message, title = "안내") {
+  $("center-popup-title").textContent = title;
+  $("center-popup-message").textContent = message;
+  $("center-popup-modal").hidden = false;
+  $("center-popup-confirm").focus();
+}
+
+function closeCenterPopup() {
+  $("center-popup-modal").hidden = true;
+  $("save-button").focus();
 }
 
 function teamName(team) {
@@ -1026,7 +1038,7 @@ function saveDraft() {
       return result === "승" || result === "패";
     });
   if (!drafts.length) {
-    showToast("기록할 세트가 없습니다. 결과를 승리 또는 패배로 입력해 주세요.", "error");
+    showCenterPopup("기록할 세트가 없습니다.\n결과를 승리 또는 패배로 입력해 주세요.", "기록 저장 안내");
     return;
   }
   for (const [gameNumber, actions] of drafts) {
@@ -1638,8 +1650,20 @@ function makeDraftArchiveChampionCell(slot, kind, pickIndex, side, pickRole) {
   const name = document.createElement("span");
   name.className = "draft-archive-champion-name";
   name.textContent = champion.name;
-  if (pickRole === "first-pick") cell.append(name, image);
-  else cell.append(image, name);
+  let positionIcon = null;
+  if (kind === "PICK" && entry.lane) {
+    positionIcon = document.createElement("img");
+    positionIcon.className = "draft-history-position-icon";
+    positionIcon.src = POSITION_MARK_URLS[entry.lane];
+    positionIcon.alt = LANES.find((lane) => lane.id === entry.lane)?.label || "";
+  }
+  if (pickRole === "first-pick") {
+    cell.append(name, image);
+    if (positionIcon) cell.appendChild(positionIcon);
+  } else {
+    if (positionIcon) cell.appendChild(positionIcon);
+    cell.append(image, name);
+  }
   return cell;
 }
 
@@ -2548,6 +2572,240 @@ function exportRecords() {
   URL.revokeObjectURL(url);
 }
 
+function normalizeLane(value) {
+  const text = String(value || "").trim().toLowerCase();
+  if (["top", "탑", "toplane", "top lane"].includes(text)) return "TOP";
+  if (["jungle", "jng", "정글", "jg"].includes(text)) return "JUNGLE";
+  if (["mid", "middle", "미드", "미들"].includes(text)) return "MID";
+  if (["adc", "bot", "bottom", "원딜", "바텀"].includes(text)) return "ADC";
+  if (["support", "sup", "서폿", "서폿터", "supp"].includes(text)) return "SUPPORT";
+  return "";
+}
+
+function resolveGridChampion(value) {
+  const text = typeof value === "object" ? (value.name || value.id || value.champion || value.championName || "") : String(value || "");
+  const normalized = text.trim().toLowerCase();
+  const canonical = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!normalized) return null;
+  return championList.find((champion) =>
+    canonical(champion.id) === canonical(normalized)
+    || canonical(champion.name) === canonical(normalized)
+    || CHAMPION_ID_ALIASES[normalized] === champion.id.toLowerCase()
+  ) || null;
+}
+
+function parseGridRows(text) {
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  try {
+    const json = JSON.parse(trimmed);
+    if (Array.isArray(json)) return json;
+    if (json && typeof json === "object") return [json];
+  } catch (_) {
+    // JSONL is parsed line by line below.
+  }
+  return trimmed.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).flatMap((line) => {
+    try {
+      const row = JSON.parse(line);
+      return row && typeof row === "object" ? [row] : [];
+    } catch (_) {
+      return [];
+    }
+  });
+}
+
+function championText(value) {
+  if (typeof value === "string") return value;
+  if (value && typeof value === "object") return value.name || value.id || value.champion || value.championName || "";
+  return "";
+}
+
+function applyGridRows(rows) {
+  if (!rows.length) throw new Error("그리드 JSON 데이터가 없거나 JSONL 형식이 올바르지 않습니다.");
+  if (!championList.length) throw new Error("챔피언 데이터를 불러온 뒤 다시 시도해 주세요.");
+  const gridRow = rows.find((item) => item?.seriesState && Array.isArray(item.seriesState.games)) || rows[0];
+  const gridState = gridRow?.seriesState;
+  const gridGame = Array.isArray(gridState?.games)
+    ? gridState.games.find((game) => Array.isArray(game.draftActions) && game.draftActions.length) || gridState.games[0]
+    : null;
+  if (gridGame && Array.isArray(gridGame.draftActions)) {
+    const gameTeams = Array.isArray(gridGame.teams) ? gridGame.teams : [];
+    const seriesTeams = Array.isArray(gridState.teams) ? gridState.teams : [];
+    const teamForDrafter = (drafterId) => gameTeams.find((team) => String(team.id) === String(drafterId));
+    const sideFor = (action) => {
+      const team = teamForDrafter(action.drafter?.id);
+      const side = String(team?.side || "").toLowerCase();
+      return side === "red" || side === "blue" ? side.toUpperCase() : "";
+    };
+    const firstPickAction = [...gridGame.draftActions]
+      .sort((a, b) => Number(a.sequenceNumber) - Number(b.sequenceNumber))
+      .find((action) => String(action.type).toLowerCase() === "pick");
+    const firstPickSide = firstPickAction ? sideFor(firstPickAction) : "";
+    if (firstPickSide) state.firstPick = firstPickSide === "BLUE" ? "선픽" : "후픽";
+
+    const order = draftOrder();
+    const actions = Array(20).fill(null);
+    const stages = [
+      { kind: "BAN", indices: [0, 1, 2, 3, 4, 5] },
+      { kind: "PICK", indices: [6, 7, 8, 9, 10, 11] },
+      { kind: "BAN", indices: [12, 13, 14, 15] },
+      { kind: "PICK", indices: [16, 17, 18, 19] },
+    ];
+    let stageIndex = 0;
+    let sawPick = false;
+    let sawLateBan = false;
+    let imported = 0;
+    const missingChampions = [];
+    const sortedDraftActions = [...gridGame.draftActions]
+      .sort((a, b) => Number(a.sequenceNumber) - Number(b.sequenceNumber));
+    sortedDraftActions.forEach((sourceAction) => {
+      const kind = String(sourceAction.type || "").toUpperCase();
+      if (kind !== "PICK" && kind !== "BAN") return;
+      if (kind === "PICK") {
+        if (sawLateBan) stageIndex = 3;
+        else {
+          sawPick = true;
+          stageIndex = 1;
+        }
+      } else if (sawPick) {
+        sawLateBan = true;
+        stageIndex = 2;
+      }
+      const side = sideFor(sourceAction);
+      if (!side) return;
+      const championName = sourceAction.draftable?.name || sourceAction.draftable?.id;
+      const champion = resolveGridChampion(championName);
+      if (!champion) {
+        if (championName) missingChampions.push(championName);
+        return;
+      }
+      const stage = stages[stageIndex];
+      const slotIndex = stage.indices.find((index) =>
+        !actions[index] && order[index].kind === kind && order[index].team === side
+      );
+      if (slotIndex === undefined) return;
+      actions[slotIndex] = { id: champion.id, kind, team: side, lane: null };
+      imported += 1;
+    });
+    if (!imported) {
+      const detail = missingChampions.length ? ` 확인할 수 없는 챔피언: ${[...new Set(missingChampions)].join(", ")}` : "";
+      throw new Error(`Grid 밴픽을 적용하지 못했습니다.${detail}`);
+    }
+
+    const blueTeam = gameTeams.find((team) => String(team.side).toLowerCase() === "blue");
+    const redTeam = gameTeams.find((team) => String(team.side).toLowerCase() === "red");
+    const teamsById = [...gameTeams, ...seriesTeams];
+    const findTeamName = (team) => teamsById.find((entry) => String(entry.id) === String(team?.id))?.name || team?.name || "";
+    const blueTeamName = findTeamName(blueTeam);
+    const redTeamName = findTeamName(redTeam);
+    const ourSide = blueTeamName === state.ourTeam ? "BLUE" : redTeamName === state.ourTeam ? "RED" : "";
+    if (ourSide) {
+      state.blueTeam = ourSide === "BLUE" ? "OUR" : "OPPONENT";
+      state.opponentTeam = ourSide === "BLUE" ? redTeamName : blueTeamName;
+      $("blue-team").value = state.blueTeam;
+      $("opponent-team").value = state.opponentTeam;
+      updateTeamChoices();
+    }
+    state.actions = actions;
+    state.actionHistory = actions.flatMap((entry, index) => entry ? [index] : []);
+    state.result = "미정";
+    $("match-result").value = state.result;
+    $("first-pick").value = state.firstPick;
+    state.gameMetadata[String(state.gameNumber)] = currentMetadataFromForm();
+    updateRequiredFieldIndicators();
+    persistState();
+    renderBoard();
+    renderChampions();
+    const skipped = missingChampions.length
+      ? `\n확인하지 못한 챔피언은 건너뛰었습니다: ${[...new Set(missingChampions)].join(", ")}`
+      : "";
+    const teamNote = ourSide ? "" : "\n블루팀·상대팀 정보는 앱에서 직접 확인해 주세요.";
+    showCenterPopup(`Grid 밴픽을 불러왔습니다.\n${imported}개 액션을 적용했습니다.${skipped}${teamNote}\n포지션 정보는 샘플에 없어 픽 카드에서 지정해 주세요.`, "그리드 가져오기 완료");
+    return;
+  }
+  const row = rows.find((item) => {
+    const keys = Object.keys(item).join(" ").toLowerCase();
+    return /draft|pick|ban|champion|blue|red/.test(keys);
+  }) || rows[0];
+
+  const blueTeam = row.blueTeam || row.blue_team || row.blueTeamName || row.blueSide || "";
+  const redTeam = row.redTeam || row.red_team || row.redTeamName || row.redSide || "";
+  if (typeof blueTeam === "string" && blueTeam.trim()) {
+    state.blueTeam = blueTeam.trim() === "KRX CL" ? "OUR" : "OPPONENT";
+  }
+
+  const firstPick = row.firstPick || row.first_pick || row.sideFirstPick || row.blueFirstPick;
+  if (firstPick) state.firstPick = String(firstPick).includes("후") || /^second$/i.test(String(firstPick)) ? "후픽" : "선픽";
+
+  const explicitActions = row.actions || row.draft || row.draftActions || row.picksAndBans;
+  const actions = Array(20).fill(null);
+  if (Array.isArray(explicitActions)) {
+    explicitActions.slice(0, 20).forEach((item, index) => {
+      if (!item) return;
+      const champion = resolveGridChampion(championText(item));
+      if (!champion) return;
+      const kind = /ban/i.test(String(item.kind || item.type || "")) ? "BAN" : "PICK";
+      const sideText = String(item.team || item.side || item.color || "").toLowerCase();
+      const team = sideText.includes("red") || sideText.includes("레드") ? "RED" : "BLUE";
+      const lane = normalizeLane(item.lane || item.position || item.role);
+      actions[index] = { id: champion.id, kind, team, lane: kind === "PICK" ? lane : null };
+    });
+  } else {
+    const blueBans = row.blueBans || row.bans?.blue || [];
+    const redBans = row.redBans || row.bans?.red || [];
+    const bluePicks = row.bluePicks || row.picks?.blue || [];
+    const redPicks = row.redPicks || row.picks?.red || [];
+    const fillLists = (kind, team, values) => {
+      values.forEach((value, listIndex) => {
+        const champion = resolveGridChampion(championText(value));
+        if (!champion) return;
+        const lane = normalizeLane(typeof value === "object" ? (value.lane || value.position || value.role) : "");
+        for (let index = 0; index < DRAFT_SEQUENCE.length; index += 1) {
+          const slotTeam = state.firstPick === "선픽"
+            ? (DRAFT_SEQUENCE[index].team === "FIRST" ? "BLUE" : "RED")
+            : (DRAFT_SEQUENCE[index].team === "FIRST" ? "RED" : "BLUE");
+          if (DRAFT_SEQUENCE[index].kind === kind && slotTeam === team && !actions[index]) {
+            actions[index] = { id: champion.id, kind, team, lane: kind === "PICK" ? lane : null };
+            break;
+          }
+        }
+      });
+    };
+    fillLists("BAN", "BLUE", blueBans);
+    fillLists("BAN", "RED", redBans);
+    fillLists("PICK", "BLUE", bluePicks);
+    fillLists("PICK", "RED", redPicks);
+  }
+
+  const filled = actions.filter(Boolean).length;
+  if (!filled) throw new Error("지원되는 밴픽 필드 또는 챔피언 이름을 찾지 못했습니다.");
+  state.actions = actions;
+  state.actionHistory = actions.flatMap((entry, index) => entry ? [index] : []);
+  persistState();
+  renderBoard();
+  renderChampions();
+  showCenterPopup(`그리드 파일을 불러왔습니다.\n${filled}개 슬롯에 데이터를 적용했습니다.`, "그리드 가져오기 완료");
+}
+
+async function importGridFile(file) {
+  try {
+    let text = "";
+    if (/\.zip$/i.test(file.name)) {
+      if (!window.JSZip) throw new Error("ZIP 처리 라이브러리를 불러오지 못했습니다.");
+      const zip = await window.JSZip.loadAsync(file);
+      const candidates = Object.keys(zip.files).filter((name) => /\.(jsonl|json)$/i.test(name) && !zip.files[name].dir);
+      if (!candidates.length) throw new Error("ZIP 안에 JSONL 또는 JSON 파일이 없습니다.");
+      text = await zip.files[candidates[0]].async("text");
+    } else {
+      text = await file.text();
+    }
+    applyGridRows(parseGridRows(text));
+  } catch (error) {
+    console.error("Could not import grid file.", error);
+    showCenterPopup(error.message || "그리드 파일을 불러오지 못했습니다.", "그리드 가져오기 실패");
+  }
+}
+
 function resetGame() {
   if (state.actions.some(Boolean) && !window.confirm("현재 세트의 밴픽을 모두 초기화할까요? 이미 저장한 기록은 그대로 보존됩니다.")) return;
   selectedSlotIndex = null;
@@ -2595,7 +2853,7 @@ function initForm() {
       $("match-result").value = state.result;
       updateRequiredFieldIndicators();
       persistState();
-      window.alert(`GAME ${state.gameNumber}: 결과를 입력하려면 아래 항목을 먼저 설정해 주세요.\n\n${issues.map((issue) => `• ${issue}`).join("\n")}\n\n결과는 미정으로 되돌렸습니다. 항목 설정 후 다시 선택해 주세요.`);
+      showCenterPopup(`GAME ${state.gameNumber}: 결과를 입력하려면 아래 항목을 먼저 설정해 주세요.\n\n${issues.map((issue) => `• ${issue}`).join("\n")}\n\n결과는 미정으로 되돌렸습니다. 항목 설정 후 다시 선택해 주세요.`, "결과 입력 안내");
       return;
     }
     maybeAutoSaveCurrentGame(true);
@@ -2605,6 +2863,15 @@ function initForm() {
   document.querySelectorAll(".nav-link").forEach((button) => button.addEventListener("click", () => setView(button.dataset.view)));
   $("history-shortcut").addEventListener("click", () => setView("history"));
   $("save-button").addEventListener("click", saveDraft);
+  $("grid-import-input").addEventListener("change", (event) => {
+    const file = event.target.files?.[0];
+    if (file) importGridFile(file);
+    event.target.value = "";
+  });
+  $("center-popup-confirm").addEventListener("click", closeCenterPopup);
+  $("center-popup-modal").addEventListener("click", (event) => {
+    if (event.target === $("center-popup-modal")) closeCenterPopup();
+  });
   $("history-undo").addEventListener("click", undoHistoryDelete);
   $("reset-game-button").addEventListener("click", resetGame);
   $("new-series-button").addEventListener("click", startNewSeries);
@@ -2656,6 +2923,7 @@ function initForm() {
   document.querySelectorAll("[data-close-modal]").forEach((button) => button.addEventListener("click", closeSettings));
   $("settings-modal").addEventListener("click", (event) => { if (event.target === $("settings-modal")) closeSettings(); });
   document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !$("center-popup-modal").hidden) closeCenterPopup();
     if (event.key === "Escape" && !$("settings-modal").hidden) closeSettings();
     if (event.key === "Escape" && !$("roster-modal").hidden) closeRosterEditor();
     if (event.key === "Escape" && !$("champion-rate-modal").hidden) closeChampionRateDetails();

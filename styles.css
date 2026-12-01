@@ -491,6 +491,12 @@ kbd { padding: 2px 4px; color: #a1a39b; background: var(--surface-subtle); borde
 .toast.error { border-color: rgba(242,123,120,.38); }
 .toast-symbol { flex: 0 0 auto; color: var(--accent); }
 .toast.error .toast-symbol { color: var(--red); }
+.grid-import-button { cursor: pointer; }
+.draft-history-position-icon { width: 16px; height: 16px; display: inline-block; margin: 0 3px; vertical-align: middle; object-fit: contain; }
+.center-popup { width: min(420px, calc(100vw - 32px)); text-align: center; }
+.center-popup h2 { margin: 8px 0 10px; }
+.center-popup-message { margin: 0 0 18px; color: #d1d3cb; font-size: 12px; line-height: 1.7; white-space: pre-line; }
+.center-popup-confirm { width: 100%; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
 .sr-only { width: 1px; height: 1px; position: absolute; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
 

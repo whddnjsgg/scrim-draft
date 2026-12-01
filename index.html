@@ -20,6 +20,7 @@
     <script src="https://accounts.google.com/gsi/client" async defer></script>
     <script src="./data/lckc-2026.js" defer></script>
     <script src="./data/oe-2026-champions.js" defer></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
     <script src="./app.js" defer></script>
   </head>
   <body>
@@ -68,6 +69,8 @@
             <div class="heading-actions">
               <span class="draft-saved" id="saved-indicator"><span class="save-check">✓</span> 자동 저장됨</span>
               <button class="button button-outline" id="new-series-button">새 스크림</button>
+              <label class="button button-outline grid-import-button" for="grid-import-input">그리드 파일 불러오기</label>
+              <input id="grid-import-input" type="file" accept=".jsonl,.json,.zip" hidden />
               <button class="button button-outline" id="history-shortcut">기록 보기</button>
               <button class="button button-primary" id="save-button"><span>기록 저장</span><span aria-hidden="true">↗</span></button>
             </div>
@@ -343,6 +346,15 @@
           <button class="button button-outline" data-close-roster>취소</button>
           <button class="button button-primary" id="apply-pool-button">목록 저장</button>
         </div>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="center-popup-modal" hidden>
+      <section class="modal center-popup" role="alertdialog" aria-modal="true" aria-labelledby="center-popup-title">
+        <div class="eyebrow">SCRIMLAB NOTICE</div>
+        <h2 id="center-popup-title">안내</h2>
+        <p class="center-popup-message" id="center-popup-message"></p>
+        <button class="button button-primary center-popup-confirm" id="center-popup-confirm" type="button">확인</button>
       </section>
     </div>
 
