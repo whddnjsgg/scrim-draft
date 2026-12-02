@@ -23,7 +23,6 @@ const DRAFT_SEQUENCE = [
   ...["SECOND", "FIRST", "FIRST", "SECOND"].map((team) => ({ kind: "PICK", team })),
 ];
 
-const DEFAULT_SETTINGS = { clientId: "", spreadsheetId: "", sheetTab: "Drafts", sheetsAuthorized: false };
 const now = new Date();
 const DEFAULT_STATE = {
   date: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`,
@@ -35,12 +34,12 @@ const DEFAULT_STATE = {
   firstPick: "미정",
   matchType: "스크림",
   league: "",
+  leagueMode: "LCK CL",
   result: "미정",
   gameNumber: 1,
   seriesId: "",
   activeLane: "ALL",
   search: "",
-  settings: DEFAULT_SETTINGS,
   records: [],
   historyUndo: [],
   seriesUsed: {},
@@ -51,6 +50,8 @@ const DEFAULT_STATE = {
   actionHistory: [],
   gameResults: {},
   pools: null,
+  teamRosters: {},
+  leagueDrafts: {},
   actions: Array(20).fill(null),
 };
 
@@ -58,12 +59,10 @@ let state = { ...DEFAULT_STATE };
 let championList = [];
 let championVersion = "";
 let authenticatedUser = null;
-let googleAccessToken = "";
-let googleAccessTokenExpiresAt = 0;
-let googleTokenClient = null;
-let pendingSheetSyncIds = new Set();
-let pendingSheetSyncAll = false;
-let googleTokenRequestInProgress = false;
+let sharedRecordsMode = "pending";
+let sharedRecordsRefresh = null;
+let sharedRecordWriteQueue = Promise.resolve();
+let legacyRecordsToMigrate = [];
 let selectedSlotIndex = null;
 let draftHistoryFilter = "ALL";
 let draftHistoryVisibleCount = 60;
@@ -74,8 +73,52 @@ let statsLeagues = null;
 let statsPatches = null;
 let statsPatchLeagueKey = "";
 let statsOtherPatchesOpen = false;
-const KRX_CL_SCRIM_LEAGUE = "KRX CL 스크림";
-const CHAMPION_RATE_LEAGUES = ["LCK", "LCK CL", "LPL", "WORLDS", "WORLDS Play-In", KRX_CL_SCRIM_LEAGUE];
+const KRX_CL_SCRIM_LEAGUE = "LCK CL 스크림";
+const LCK_SCRIM_LEAGUE = "LCK 스크림";
+const ANALYSIS_LEAGUE_FILTERS = [
+  { value: "LCK", label: "LCK" },
+  { value: LCK_SCRIM_LEAGUE, label: "LCK 스크림" },
+  { value: "LCK CL", label: "LCK CL" },
+  { value: KRX_CL_SCRIM_LEAGUE, label: "LCK CL 스크림" },
+  { value: "LPL", label: "LPL" },
+  { value: "INTERNATIONAL", label: "국제대회" },
+];
+function analysisLeagueFiltersForMode(leagueMode = state.leagueMode) {
+  return ANALYSIS_LEAGUE_FILTERS.filter(({ value }) => (
+    value !== KRX_CL_SCRIM_LEAGUE || leagueMode === "LCK CL"
+  ));
+}
+const INTERNATIONAL_LEAGUES = new Set([
+  "EWC", "FST", "MSI", "WLDs", "WORLDS", "WORLDS Play-In",
+  "Worlds", "World Championship", "WSCI",
+]);
+const LEAGUE_TEAM_DIRECTORY = {
+  LCK: [
+    { code: "KRX", official: "Kiwoom DRX", aliases: ["DRX"] },
+    { code: "T1", official: "T1", aliases: [] },
+    { code: "GEN", official: "Gen.G", aliases: [] },
+    { code: "HLE", official: "Hanwha Life Esports", aliases: [] },
+    { code: "DK", official: "Dplus Kia", aliases: [] },
+    { code: "KT", official: "KT Rolster", aliases: [] },
+    { code: "BRO", official: "HANJIN BRION", aliases: [] },
+    { code: "NS", official: "Nongshim RedForce", aliases: [] },
+    { code: "BFX", official: "BNK FEARX", aliases: [] },
+    { code: "DNS", official: "DN SOOPers", aliases: [] },
+  ],
+  "LCK CL": [
+    { code: "BFX CL", official: "BNK FEARX Youth", aliases: ["BNK FEARX Challengers"] },
+    { code: "DNS CL", official: "DN SOOPers Challengers", aliases: [] },
+    { code: "DK CL", official: "Dplus Kia Challengers", aliases: [] },
+    { code: "GEN CL", official: "Gen.G Global Academy", aliases: [] },
+    { code: "BRO CL", official: "HANJIN BRION Challengers", aliases: [] },
+    { code: "HLE CL", official: "Hanwha Life Esports Challengers", aliases: [] },
+    { code: "KRX CL", official: "Kiwoom DRX Challengers", aliases: [] },
+    { code: "KT CL", official: "KT Rolster Challengers", aliases: [] },
+    { code: "NS CL", official: "Nongshim Esports Academy", aliases: [] },
+    { code: "T1 CL", official: "T1 Esports Academy", aliases: [] },
+  ],
+};
+const DEFAULT_TEAM_BY_LEAGUE = { LCK: "KRX", "LCK CL": "KRX CL" };
 const POSITION_MARK_URLS = {
   JUNGLE: "./assets/position-jungle.png",
   TOP: "./assets/position-top.png",
@@ -83,6 +126,12 @@ const POSITION_MARK_URLS = {
   ADC: "./assets/position-adc.png",
   SUPPORT: "./assets/position-support.png",
 };
+const LEAGUE_DRAFT_STATE_FIELDS = [
+  "date", "patchVersion", "ourTeam", "opponentTeam", "matchOpponentTeams", "blueTeam",
+  "firstPick", "matchType", "league", "result", "gameNumber", "seriesId", "seriesUsed",
+  "gameDrafts", "gameDraftHistory", "gamePatches", "gameMetadata", "actionHistory",
+  "gameResults", "actions",
+];
 let championRateLeagues = null;
 let championRatePatches = null;
 let championRatePatchLeagueKey = "";
@@ -99,23 +148,20 @@ let playerMatchupActiveInput = "";
 let playerMatchupSuggestionsOpen = false;
 let playerMatchupSuggestionIndex = -1;
 let playerMatchupSelectedTeam = "";
-const PLAYER_MATCHUP_TEAM_GROUPS = [
-  {
-    label: "LCK",
-    teams: [
-      { code: "KRX", teamNames: ["Kiwoom DRX"] },
-      { code: "T1", teamNames: ["T1"] },
-      { code: "GEN", teamNames: ["Gen.G"] },
-      { code: "HLE", teamNames: ["Hanwha Life Esports"] },
-      { code: "DK", teamNames: ["Dplus Kia"] },
-      { code: "KT", teamNames: ["KT Rolster"] },
-      { code: "BRO", teamNames: ["HANJIN BRION"] },
-      { code: "NS", teamNames: ["Nongshim RedForce"] },
-      { code: "BFX", teamNames: ["BNK FEARX"] },
-      { code: "DNS", teamNames: ["DN SOOPers"] },
-    ],
-  },
-];
+let playerMatchupIncludeScrims = false;
+const PLAYER_MATCHUP_TEAM_GROUPS = [{
+  label: "LCK · LCK CL 통합",
+  teams: LEAGUE_TEAM_DIRECTORY.LCK.map((team) => {
+    const challengerTeam = LEAGUE_TEAM_DIRECTORY["LCK CL"].find((entry) => entry.code === `${team.code} CL`);
+    return {
+      code: team.code,
+      teamNames: [
+        team.code, team.official, ...team.aliases,
+        ...(challengerTeam ? [challengerTeam.code, challengerTeam.official, ...challengerTeam.aliases] : []),
+      ],
+    };
+  }),
+}];
 const playerMatchupExpanded = {
   playerOne: false,
   playerTwo: false,
@@ -123,7 +169,6 @@ const playerMatchupExpanded = {
   playerTwoVsOne: false,
 };
 let toastTimer = 0;
-let googleScriptLoad = null;
 let centerPopupReturnFocus = null;
 
 function $(id) {
@@ -132,6 +177,119 @@ function $(id) {
 
 function playerMatchupTeamKey(teamName) {
   return String(teamName || "").toLocaleLowerCase("ko").replace(/[^a-z0-9가-힣]/g, "");
+}
+
+function rawTeamNameKey(teamName) {
+  return String(teamName || "").toLocaleLowerCase("ko").replace(/[^a-z0-9가-힣]/g, "");
+}
+
+function teamDirectoryEntry(teamName, leagueMode = state.leagueMode) {
+  const key = rawTeamNameKey(teamName);
+  return (LEAGUE_TEAM_DIRECTORY[leagueMode] || []).find((team) => (
+    [team.code, team.official, ...team.aliases].some((name) => rawTeamNameKey(name) === key)
+  )) || null;
+}
+
+function teamCodeForName(teamName, leagueMode = state.leagueMode) {
+  return teamDirectoryEntry(teamName, leagueMode)?.code || String(teamName || "").trim();
+}
+
+function displayTeamName(teamName, leagueMode) {
+  return teamDirectoryEntry(teamName, leagueMode)?.code || String(teamName || "");
+}
+
+function captureLeagueDraft() {
+  const snapshot = {};
+  LEAGUE_DRAFT_STATE_FIELDS.forEach((field) => {
+    snapshot[field] = JSON.parse(JSON.stringify(state[field]));
+  });
+  state.leagueDrafts = { ...state.leagueDrafts, [state.leagueMode]: snapshot };
+}
+
+function restoreLeagueDraft(leagueMode) {
+  const snapshot = state.leagueDrafts?.[leagueMode];
+  if (snapshot && typeof snapshot === "object") {
+    Object.assign(state, JSON.parse(JSON.stringify(snapshot)));
+    const remainingDrafts = { ...state.leagueDrafts };
+    delete remainingDrafts[leagueMode];
+    state.leagueDrafts = remainingDrafts;
+    return;
+  }
+  Object.assign(state, {
+    date: DEFAULT_STATE.date,
+    patchVersion: "",
+    ourTeam: DEFAULT_TEAM_BY_LEAGUE[leagueMode],
+    opponentTeam: "",
+    matchOpponentTeams: {},
+    blueTeam: "미정",
+    firstPick: "미정",
+    matchType: "스크림",
+    league: scrimLeagueForTier(leagueMode),
+    result: "미정",
+    gameNumber: 1,
+    seriesId: "",
+    seriesUsed: {},
+    gameDrafts: {},
+    gameDraftHistory: {},
+    gamePatches: {},
+    gameMetadata: { "1": { blueTeam: "미정", firstPick: "미정", result: "미정" } },
+    actionHistory: [],
+    gameResults: {},
+    actions: Array(20).fill(null),
+  });
+}
+
+function leagueModeForRecord(record) {
+  if (record?.leagueTier === "LCK" || record?.leagueTier === "LCK CL") return record.leagueTier;
+  if (record?.league === "LCK" || record?.league === LCK_SCRIM_LEAGUE) return "LCK";
+  if (record?.league === "LCK CL" || record?.league === KRX_CL_SCRIM_LEAGUE || record?.league === "KRX CL 스크림") return "LCK CL";
+  if (record?.source === "OE" || record?.source === "LCKC") return "";
+  return "LCK CL";
+}
+
+function recordMatchesLeagueMode(record, leagueMode = state.leagueMode) {
+  return leagueModeForRecord(record) === leagueMode;
+}
+
+function scrimLeagueForTier(leagueMode) {
+  return leagueMode === "LCK" ? LCK_SCRIM_LEAGUE : KRX_CL_SCRIM_LEAGUE;
+}
+
+function teamRosterKey(teamName, lane, leagueMode = state.leagueMode) {
+  return `${leagueMode}|${rawTeamNameKey(teamCodeForName(teamName, leagueMode))}|${lane}`;
+}
+
+function defaultPlayerRoster(teamName, lane, leagueMode = state.leagueMode) {
+  const officialRows = Array.isArray(window.LCKC2026_PLAYER_DATA) ? window.LCKC2026_PLAYER_DATA : [];
+  const wantedCode = rawTeamNameKey(teamCodeForName(teamName, leagueMode));
+  const candidates = officialRows.filter((row) => row.league === leagueMode
+    && rawTeamNameKey(teamCodeForName(row.team, leagueMode)) === wantedCode
+    && normalizeLane(row.position) === lane
+    && playerNameForRow(row));
+  if (!candidates.length) return "";
+  const latestDate = candidates.reduce((latest, row) => String(row.date || "") > latest ? String(row.date || "") : latest, "");
+  const latestTime = Date.parse(`${latestDate}T00:00:00Z`);
+  const cutoffTime = Number.isFinite(latestTime) ? latestTime - 60 * 24 * 60 * 60 * 1000 : 0;
+  const counts = new Map();
+  candidates.forEach((row) => {
+    const time = Date.parse(`${row.date || ""}T00:00:00Z`);
+    if (Number.isFinite(time) && time < cutoffTime) return;
+    const name = playerNameForRow(row);
+    const previous = counts.get(name) || { games: 0, latest: "" };
+    previous.games += 1;
+    if (String(row.date || "") > previous.latest) previous.latest = String(row.date || "");
+    counts.set(name, previous);
+  });
+  return [...counts.entries()].sort((a, b) => b[1].games - a[1].games
+    || b[1].latest.localeCompare(a[1].latest)
+    || a[0].localeCompare(b[0], "ko"))[0]?.[0] || "";
+}
+
+function playerForTeamLane(teamName, lane, leagueMode = state.leagueMode) {
+  const custom = state.teamRosters?.[teamRosterKey(teamName, lane, leagueMode)];
+  return typeof custom === "string" && custom.trim()
+    ? custom.trim()
+    : defaultPlayerRoster(teamName, lane, leagueMode);
 }
 
 function playerMatchupPlayersForTeam(teamCode) {
@@ -295,6 +453,7 @@ function loadState() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
     if (!saved || typeof saved !== "object") {
+      legacyRecordsToMigrate = [];
       return;
     }
     const gameNumber = Number.isInteger(saved.gameNumber) && saved.gameNumber > 0
@@ -332,6 +491,12 @@ function loadState() {
     if (!Object.prototype.hasOwnProperty.call(gamePatches, String(gameNumber))) {
       gamePatches[String(gameNumber)] = typeof saved.patchVersion === "string" ? saved.patchVersion : "";
     }
+    const teamRosters = {};
+    if (saved.teamRosters && typeof saved.teamRosters === "object" && !Array.isArray(saved.teamRosters)) {
+      Object.entries(saved.teamRosters).forEach(([key, player]) => {
+        if (typeof player === "string" && player.trim()) teamRosters[key] = player.trim();
+      });
+    }
     state = {
       ...DEFAULT_STATE,
       ...saved,
@@ -339,12 +504,13 @@ function loadState() {
       opponentTeam: matchOpponentTeams[currentMatchKey],
       matchOpponentTeams,
       gameNumber,
+      leagueMode: saved.leagueMode === "LCK" ? "LCK" : "LCK CL",
       gamePatches,
       patchVersion: gamePatches[String(gameNumber)],
       firstPick: saved.firstPick === "선픽" || saved.firstPick === "후픽" ? saved.firstPick : "미정",
       result: saved.result === "승" || saved.result === "패" ? saved.result : "미정",
-      settings: { ...DEFAULT_SETTINGS, ...(saved.settings || {}) },
-      records: Array.isArray(saved.records) ? saved.records : [],
+      teamRosters,
+      records: Array.isArray(saved.records) ? saved.records.map(normalizeLocalRecord) : [],
       historyUndo: Array.isArray(saved.historyUndo)
         ? saved.historyUndo.slice(-50).map((entry) => ({
           record: entry?.record || entry,
@@ -364,7 +530,12 @@ function loadState() {
       actionHistory: Array.isArray(saved.actionHistory) ? saved.actionHistory : [],
       gameResults: saved.gameResults && typeof saved.gameResults === "object" ? saved.gameResults : {},
       pools: saved.pools && typeof saved.pools === "object" ? saved.pools : null,
+      leagueDrafts: saved.leagueDrafts && typeof saved.leagueDrafts === "object" && !Array.isArray(saved.leagueDrafts)
+        ? saved.leagueDrafts
+        : {},
     };
+    delete state.settings;
+    legacyRecordsToMigrate = [...state.records];
     const currentGameKey = String(gameNumber);
     if (!Object.prototype.hasOwnProperty.call(state.gameMetadata, currentGameKey)) {
       state.gameMetadata[currentGameKey] = normalizeGameMetadata(state);
@@ -384,7 +555,13 @@ function persistState() {
     state.gameResults[String(state.gameNumber)] = state.result;
     state.gameMetadata[String(state.gameNumber)] = normalizeGameMetadata(state);
     state.matchOpponentTeams[String(matchStartGame(state.gameNumber))] = state.opponentTeam;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const savedState = { ...state };
+    delete savedState.settings;
+    if (sharedRecordsMode === "remote") {
+      savedState.records = [];
+      savedState.historyUndo = [];
+    }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(savedState));
     $("saved-indicator").innerHTML = '<span class="save-check">✓</span> 자동 저장됨';
     return true;
   } catch (error) {
@@ -398,11 +575,11 @@ function persistState() {
 function updateRequiredFieldIndicators() {
   const missingOurTeam = !$("our-team").value.trim();
   const missingOpponent = !$("opponent-team").value.trim();
-  ["our-team", "patch-version", "opponent-team", "opponent-team-choice", "blue-team", "first-pick", "match-result"].forEach((id) => {
+  ["our-team", "patch-version", "opponent-team", "blue-team", "first-pick", "match-result"].forEach((id) => {
     const field = $(id);
     const missing = id === "our-team"
       ? missingOurTeam
-      : id === "opponent-team" || id === "opponent-team-choice"
+      : id === "opponent-team"
         ? missingOpponent
         : !field.value.trim() || (id !== "patch-version" && field.value === "미정");
     field.classList.toggle("field-missing", missing);
@@ -480,8 +657,8 @@ function teamName(team) {
   const ourTeam = state.ourTeam || "우리 팀";
   const opponentTeam = state.opponentTeam || "상대 팀";
   const blueIsOurs = state.blueTeam !== "OPPONENT" && state.blueTeam !== "상대 팀";
-  if (team === "BLUE") return blueIsOurs ? ourTeam : opponentTeam;
-  return blueIsOurs ? opponentTeam : ourTeam;
+  if (team === "BLUE") return displayTeamName(blueIsOurs ? ourTeam : opponentTeam);
+  return displayTeamName(blueIsOurs ? opponentTeam : ourTeam);
 }
 
 function draftOrder() {
@@ -913,6 +1090,7 @@ function setView(view) {
   if (view === "champion-rates") renderChampionRates();
   if (view === "player-matchups") renderPlayerMatchups();
   if (view === "admin") loadAdminUsers();
+  if (sharedRecordsMode === "remote" && view !== "admin") void refreshSharedRecords({ notify: false });
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -1001,35 +1179,120 @@ function syncMetadataFromForm(attemptAutoSave = true) {
   if (persisted && attemptAutoSave) maybeAutoSaveCurrentGame();
 }
 
-function handleTeamChoice(inputId, selectId) {
-  const input = $(inputId);
-  const select = $(selectId);
-  if (select.value === "__custom") {
-    input.hidden = false;
-    input.value = "";
-    input.focus();
-  } else {
-    input.value = select.value;
-    input.hidden = true;
-  }
-  syncMetadataFromForm();
-}
-
 function updateTeamChoices() {
-  $("our-team").value = state.ourTeam;
   const input = $("opponent-team");
-  const select = $("opponent-team-choice");
+  const list = $("opponent-team-options");
+  state.ourTeam = displayTeamName(state.ourTeam, state.leagueMode);
+  state.opponentTeam = displayTeamName(state.opponentTeam, state.leagueMode);
+  $("our-team").value = state.ourTeam;
   const current = input.value.trim();
-  const knownTeams = new Set(state.records.map((record) => record.opponentTeam)
+  const knownTeams = new Set(state.records.filter((record) => recordMatchesLeagueMode(record))
+    .map((record) => record.opponentTeam)
     .filter((name) => name && name !== state.ourTeam && name !== "우리 팀" && name !== "상대 팀"));
-  const names = new Set([...knownTeams, current].filter((name) => name && name !== state.ourTeam && name !== "우리 팀" && name !== "상대 팀"));
-  select.replaceChildren(new Option("미정", ""), ...[...names].sort((a, b) => a.localeCompare(b, "ko")).map((name) => new Option(name, name)), new Option("기타 (직접 입력)", "__custom"));
-  const matchesKnown = [...select.options].some((option) => option.value === current);
-  select.value = !current ? "" : matchesKnown ? current : "__custom";
-  input.hidden = select.value !== "__custom";
+  const leagueTeams = (LEAGUE_TEAM_DIRECTORY[state.leagueMode] || []).map((team) => team.code);
+  const names = new Set([...leagueTeams, ...knownTeams, current]
+    .filter((name) => name && name !== state.ourTeam && name !== "우리 팀" && name !== "상대 팀"));
+  list.replaceChildren(...[...names].sort((a, b) => a.localeCompare(b, "ko")).map((name) => {
+    const option = document.createElement("option");
+    option.value = name;
+    return option;
+  }));
   $("blue-team").querySelector('option[value="OUR"]').textContent = state.ourTeam;
   $("blue-team").querySelector('option[value="OPPONENT"]').textContent = state.opponentTeam || "상대 팀";
   $("red-team-display").textContent = teamName("RED");
+  renderPlayerRosterAssignments();
+}
+
+function rosterCandidatesForTeam(teamName, lane, leagueMode = state.leagueMode) {
+  const expectedCode = rawTeamNameKey(teamCodeForName(teamName, leagueMode));
+  const rows = Array.isArray(window.LCKC2026_PLAYER_DATA) ? window.LCKC2026_PLAYER_DATA : [];
+  return [...new Set(rows.filter((row) => row.league === leagueMode
+    && rawTeamNameKey(teamCodeForName(row.team, leagueMode)) === expectedCode
+    && normalizeLane(row.position) === lane)
+    .map(playerNameForRow)
+    .filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko"));
+}
+
+function renderPlayerRosterAssignments() {
+  const body = $("player-roster-rows");
+  if (!body) return;
+  const teamNames = [
+    { side: "OUR", name: $("our-team").value.trim() || DEFAULT_TEAM_BY_LEAGUE[state.leagueMode] },
+    { side: "OPPONENT", name: $("opponent-team").value.trim() || "상대 팀" },
+  ];
+  $("player-roster-our-heading").textContent = `${displayTeamName(teamNames[0].name, state.leagueMode)} 선수`;
+  $("player-roster-opponent-heading").textContent = `${displayTeamName(teamNames[1].name, state.leagueMode)} 선수`;
+  body.replaceChildren(...LANES.map((lane) => {
+    const row = document.createElement("tr");
+    const position = document.createElement("th");
+    position.scope = "row";
+    position.textContent = lane.label;
+    row.appendChild(position);
+    teamNames.forEach(({ side, name }) => {
+      const cell = document.createElement("td");
+      const input = document.createElement("input");
+      const listId = `roster-candidates-${side}-${lane.id}`;
+      const rosterKey = teamRosterKey(name, lane.id);
+      input.type = "text";
+      input.className = "player-roster-input";
+      input.autocomplete = "off";
+      input.setAttribute("list", listId);
+      input.setAttribute("aria-label", `${displayTeamName(name, state.leagueMode)} ${lane.label} 선수`);
+      input.value = playerForTeamLane(name, lane.id);
+      input.dataset.rosterKey = rosterKey;
+      input.addEventListener("input", () => {
+        const value = input.value.trim();
+        if (value) state.teamRosters[rosterKey] = value;
+        else delete state.teamRosters[rosterKey];
+        persistState();
+      });
+      const suggestions = document.createElement("datalist");
+      suggestions.id = listId;
+      rosterCandidatesForTeam(name, lane.id).forEach((player) => {
+        const option = document.createElement("option");
+        option.value = player;
+        suggestions.appendChild(option);
+      });
+      cell.append(input, suggestions);
+      row.appendChild(cell);
+    });
+    return row;
+  }));
+}
+
+function renderLeagueModeButtons() {
+  document.querySelectorAll("[data-league-mode]").forEach((button) => {
+    const active = button.dataset.leagueMode === state.leagueMode;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+}
+
+function setLeagueMode(leagueMode) {
+  if (!["LCK", "LCK CL"].includes(leagueMode) || state.leagueMode === leagueMode) return;
+  persistState();
+  captureLeagueDraft();
+  state.leagueMode = leagueMode;
+  restoreLeagueDraft(leagueMode);
+  draftHistoryFilter = "ALL";
+  draftHistoryVisibleCount = 60;
+  $("match-date").value = state.date;
+  $("patch-version").value = state.patchVersion;
+  $("our-team").value = state.ourTeam;
+  $("opponent-team").value = state.opponentTeam;
+  $("blue-team").value = state.blueTeam;
+  $("first-pick").value = state.firstPick;
+  $("match-result").value = state.result;
+  $("blue-team").querySelector('option[value="OUR"]').textContent = state.ourTeam;
+  $("blue-team").querySelector('option[value="OPPONENT"]').textContent = state.opponentTeam || "상대 팀";
+  renderLeagueModeButtons();
+  updateTeamChoices();
+  updateGameLabel();
+  updateRequiredFieldIndicators();
+  persistState();
+  renderBoard();
+  renderChampions();
+  renderRecordViews();
 }
 
 function updateGameLabel() {
@@ -1180,10 +1443,14 @@ function buildRecord(gameNumber, actions, metadata) {
   const gameKey = String(gameNumber);
   const gameMetadata = normalizeGameMetadata(metadata);
   const seriesId = ensureSeriesId();
-  const existingRecords = state.records.filter((record) => record.seriesId === seriesId && Number(record.gameNumber || 1) === gameNumber);
+  const existingRecords = state.records.filter((record) => record.seriesId === seriesId
+    && Number(record.gameNumber || 1) === gameNumber
+    && recordMatchesLeagueMode(record, state.leagueMode));
   const existing = existingRecords.find((record) => record.sheetsUpdatedRange) || existingRecords[0];
   const blueIsOurs = gameMetadata.blueTeam !== "OPPONENT";
   const opponentTeam = opponentTeamForGame(gameNumber) || "상대 팀";
+  const blueTeamName = blueIsOurs ? state.ourTeam || "우리 팀" : opponentTeam;
+  const redTeamName = blueIsOurs ? opponentTeam : state.ourTeam || "우리 팀";
   return {
     id: existing?.id || (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`),
     savedAt: new Date().toISOString(),
@@ -1194,15 +1461,25 @@ function buildRecord(gameNumber, actions, metadata) {
     ourTeam: state.ourTeam || "우리 팀",
     opponentTeam,
     blueTeam: gameMetadata.blueTeam,
-    blueTeamName: blueIsOurs ? state.ourTeam || "우리 팀" : opponentTeam,
-    redTeamName: blueIsOurs ? opponentTeam : state.ourTeam || "우리 팀",
+    blueTeamName,
+    redTeamName,
     firstPick: gameMetadata.firstPick,
     redFirstPick: gameMetadata.firstPick === "후픽" ? "선픽" : "후픽",
     blueSide: gameMetadata.blueTeam,
     matchType: state.matchType,
-    league: KRX_CL_SCRIM_LEAGUE,
+    league: scrimLeagueForTier(state.leagueMode),
+    leagueTier: state.leagueMode,
     result: gameMetadata.result,
-    actions: actions.map((entry) => entry ? { ...entry } : null),
+    actions: actions.map((entry) => {
+      if (!entry) return null;
+      const copy = { ...entry };
+      if (copy.kind === "PICK" && copy.lane) {
+        const team = copy.team === "BLUE" ? blueTeamName : redTeamName;
+        const player = playerForTeamLane(team, copy.lane);
+        if (player) copy.player = player;
+      }
+      return copy;
+    }),
     seriesUsed: [...(state.seriesUsed[gameKey] || [])],
     sheetsSynced: false,
     sheetsUpdatedRange: existing?.sheetsUpdatedRange || "",
@@ -1212,12 +1489,14 @@ function buildRecord(gameNumber, actions, metadata) {
 function upsertDraftRecord(gameNumber, actions, metadata) {
   const record = buildRecord(gameNumber, actions, metadata);
   const existingRecords = state.records.filter((saved) => saved.seriesId === record.seriesId
-    && Number(saved.gameNumber || 1) === gameNumber);
+    && Number(saved.gameNumber || 1) === gameNumber
+    && recordMatchesLeagueMode(saved, record.leagueTier));
   if (existingRecords.length) {
     const existing = existingRecords.find((saved) => saved.sheetsUpdatedRange) || existingRecords[0];
     const index = state.records.indexOf(existing);
     state.records = state.records.filter((saved) => saved.seriesId !== record.seriesId
-      || Number(saved.gameNumber || 1) !== gameNumber);
+      || Number(saved.gameNumber || 1) !== gameNumber
+      || !recordMatchesLeagueMode(saved, record.leagueTier));
     state.records.splice(Math.min(index, state.records.length), 0, { ...existing, ...record });
   } else {
     state.records.unshift(record);
@@ -1234,6 +1513,10 @@ function renderSavedRecords() {
 
 function maybeAutoSaveCurrentGame(showSavedNotice = false) {
   if (state.result !== "승" && state.result !== "패") return false;
+  if (sharedRecordsMode === "pending" || sharedRecordsMode === "unavailable") {
+    showToast("공용 시트 연결을 확인할 수 없어 기록을 저장하지 않았습니다.", "error", 6000);
+    return false;
+  }
   const metadata = currentMetadataFromForm();
   const issues = gameRecordReadinessIssues(state.gameNumber, state.actions, metadata);
   if (issues.length) return false;
@@ -1243,13 +1526,26 @@ function maybeAutoSaveCurrentGame(showSavedNotice = false) {
     && Number(record.gameNumber || 1) === state.gameNumber);
   const previousRecords = [...state.records];
   const record = upsertDraftRecord(state.gameNumber, state.actions, metadata);
-  if (!persistState()) {
+  const persisted = persistState();
+  if (!persisted && sharedRecordsMode !== "remote") {
     state.records = previousRecords;
     return false;
   }
   renderSavedRecords();
-  syncRecordToGoogleSheet(record.id);
-  if (showSavedNotice || !hadRecord) {
+  const showNotice = showSavedNotice || !hadRecord;
+  if (sharedRecordsMode === "remote") {
+    $("saved-indicator").textContent = "공용 시트 저장 중";
+    void saveRecordToSharedDb(record.id).then(() => {
+      $("saved-indicator").innerHTML = '<span class="save-check">✓</span> 자동 저장됨';
+      if (showNotice) showToast(`GAME ${state.gameNumber} 결과를 공용 기록에 저장했습니다.`);
+    }).catch((error) => {
+      state.records = previousRecords;
+      persistState();
+      renderRecordViews();
+      $("saved-indicator").textContent = "공용 저장 실패";
+      showToast(`공용 시트 저장 실패: ${error.message}`, "error", 6500);
+    });
+  } else if (showNotice) {
     showToast(`GAME ${state.gameNumber} 결과를 기준으로 기록을 자동 저장했습니다.`);
   }
   return true;
@@ -1280,173 +1576,181 @@ function pickRoleForTeam(record, teamName) {
   return null;
 }
 
-function googleScriptReady() {
-  if (window.google?.accounts?.oauth2) return Promise.resolve();
-  if (googleScriptLoad) return googleScriptLoad;
-  googleScriptLoad = new Promise((resolve, reject) => {
-    let script = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
-    if (!script) {
-      script = document.createElement("script");
-      script.src = "https://accounts.google.com/gsi/client";
-      script.async = true;
-      script.defer = true;
-      document.head.appendChild(script);
+async function sharedRecordsRequest(method = "GET", payload = null, query = "") {
+  const response = await fetch(`/api/scrims${query}`, {
+    method,
+    credentials: "same-origin",
+    headers: {
+      Accept: "application/json",
+      ...(payload ? { "Content-Type": "application/json" } : {}),
+    },
+    ...(payload ? { body: JSON.stringify(payload) } : {}),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(result.error || `공용 기록 요청 실패 (HTTP ${response.status})`);
+    error.status = response.status;
+    throw error;
+  }
+  return result;
+}
+
+function updateSharedRecordsStatus(message) {
+  const status = $("shared-records-status");
+  if (status) status.textContent = message;
+}
+
+function renderRecordViews() {
+  renderSavedRecords();
+  renderStats();
+  renderChampionRates();
+  renderPlayerMatchups();
+}
+
+function normalizeLocalRecord(record) {
+  const tier = leagueModeForRecord(record);
+  const isScrim = record.matchType === "스크림" || !record.source;
+  return {
+    ...record,
+    ourTeam: displayTeamName(record.ourTeam, tier),
+    opponentTeam: displayTeamName(record.opponentTeam, tier),
+    blueTeamName: displayTeamName(record.blueTeamName, tier),
+    redTeamName: displayTeamName(record.redTeamName, tier),
+    leagueTier: tier,
+    league: isScrim ? scrimLeagueForTier(tier) : record.league || scrimLeagueForTier(tier),
+    actions: Array.isArray(record.actions) ? record.actions : Array(20).fill(null),
+  };
+}
+
+async function refreshSharedRecords({ notify = true } = {}) {
+  if (sharedRecordsRefresh) return sharedRecordsRefresh;
+  sharedRecordsRefresh = (async () => {
+    if (location.protocol === "file:") {
+      sharedRecordsMode = "local";
+      updateSharedRecordsStatus("로컬 미리보기에서는 브라우저 기록을 사용합니다.");
+      return false;
     }
-    let attempts = 0;
-    const timer = window.setInterval(() => {
-      attempts += 1;
-      if (window.google?.accounts?.oauth2) {
-        window.clearInterval(timer);
-        resolve();
-      } else if (attempts > 40) {
-        window.clearInterval(timer);
-        reject(new Error("Google Identity Services를 불러오지 못했습니다. 인터넷 연결과 브라우저 광고 차단 설정을 확인해 주세요."));
+    try {
+      let result = await sharedRecordsRequest();
+      if (!Array.isArray(result.records)) throw new Error("공용 기록 응답 형식이 올바르지 않습니다.");
+      let remoteRecords = result.records;
+      const remoteIds = new Set(remoteRecords.map((record) => record.id));
+      const missingLocalRecords = legacyRecordsToMigrate
+        .map(normalizeLocalRecord)
+        .filter((record) => record.id && !remoteIds.has(record.id));
+      for (let index = 0; index < missingLocalRecords.length; index += 50) {
+        await sharedRecordsRequest("POST", { records: missingLocalRecords.slice(index, index + 50) });
       }
-    }, 100);
-    script.addEventListener("error", () => {
-      window.clearInterval(timer);
-      reject(new Error("Google 인증 스크립트를 불러오지 못했습니다."));
-    }, { once: true });
-  }).finally(() => { googleScriptLoad = null; });
-  return googleScriptLoad;
-}
-
-function hasCurrentGoogleAccessToken() {
-  return Boolean(googleAccessToken && googleAccessTokenExpiresAt > Date.now() + 30000);
-}
-
-function syncRecordToGoogleSheet(recordId) {
-  if (!authenticatedUser || !state.settings.clientId || !state.settings.spreadsheetId || !state.settings.sheetsAuthorized) return;
-  if (hasCurrentGoogleAccessToken()) {
-    void saveRecordToSheet(recordId);
-    return;
-  }
-  void connectGoogleAndSync(recordId);
-}
-
-function pendingGoogleSyncTargets() {
-  if (pendingSheetSyncAll) {
-    pendingSheetSyncAll = false;
-    pendingSheetSyncIds.clear();
-    return state.records.filter((record) => !record.sheetsSynced).map((record) => record.id);
-  }
-  const targets = [...pendingSheetSyncIds];
-  pendingSheetSyncIds.clear();
-  return targets;
-}
-
-async function flushGoogleSheetSyncQueue() {
-  const targets = pendingGoogleSyncTargets();
-  for (const id of targets) await saveRecordToSheet(id);
-  if (!targets.length) showToast("Google Sheets가 연결되었습니다. 이후 자동 저장 기록이 시트에 반영됩니다.");
-}
-
-async function connectGoogleAndSync(recordId) {
-  if (!state.settings.clientId || !state.settings.spreadsheetId) {
-    openSettings();
-    showToast("먼저 Google OAuth Client ID와 스프레드시트 ID를 설정해 주세요.", "error");
-    return;
-  }
-  if (!authenticatedUser) {
-    showToast("Google 계정으로 로그인한 뒤 Google Sheets를 연결해 주세요.", "error");
-    return;
-  }
-  if (recordId === "*") pendingSheetSyncAll = true;
-  else if (recordId) pendingSheetSyncIds.add(recordId);
-  if (hasCurrentGoogleAccessToken()) {
-    await flushGoogleSheetSyncQueue();
-    return;
-  }
-  if (googleTokenRequestInProgress) return;
-
-  try {
-    await googleScriptReady();
-    if (!googleTokenClient) {
-      googleTokenClient = window.google.accounts.oauth2.initTokenClient({
-        client_id: state.settings.clientId,
-        scope: "https://www.googleapis.com/auth/spreadsheets",
-        callback: async (response) => {
-          googleTokenRequestInProgress = false;
-          if (response.error) {
-            showToast(`Google 계정 연결 실패: ${response.error}`, "error", 5000);
-            return;
-          }
-          googleAccessToken = response.access_token;
-          googleAccessTokenExpiresAt = Date.now() + (Number(response.expires_in) || 3600) * 1000;
-          state.settings.sheetsAuthorized = true;
-          persistState();
-          await flushGoogleSheetSyncQueue();
-        },
-        error_callback: (error) => {
-          googleTokenRequestInProgress = false;
-          showToast(`Google 인증에 실패했습니다: ${error.message || error.type || "다시 시도해 주세요."}`, "error", 5000);
-        },
-        hint: authenticatedUser.email,
-      });
-    }
-    googleTokenRequestInProgress = true;
-    googleTokenClient.requestAccessToken({ prompt: state.settings.sheetsAuthorized ? "" : "consent" });
-  } catch (error) {
-    googleTokenRequestInProgress = false;
-    console.error("Google Sheets connection failed.", error);
-    showToast(error.message || "Google Sheets 연결에 실패했습니다.", "error", 5200);
-  }
-}
-
-async function saveRecordToSheet(recordId) {
-  const record = state.records.find((entry) => entry.id === recordId);
-  if (!record) throw new Error("저장할 세트 기록을 찾지 못했습니다.");
-  const row = [
-    record.id, record.savedAt, record.date, record.patchVersion || "", record.gameNumber, record.matchType || "스크림", record.ourTeam,
-    record.opponentTeam, record.blueTeamName || record.blueTeam, record.redTeamName || "",
-    bluePickRole(record), redPickRole(record), record.result,
-    formatActionList(record, "BAN"), formatActionList(record, "PICK"),
-    record.seriesUsed.map((id) => championById(id)?.name || id).join(", "),
-    record.actions.map((entry, index) => entry ? `${index + 1}:${entry.team}:${entry.kind}:${entry.id}` : "").filter(Boolean).join(" | "),
-    record.actions.filter(Boolean).length, record.seriesId || "",
-    record.league || "",
-    record.actions.filter((entry) => entry?.kind === "PICK")
-      .map((entry) => `${entry.team}:${entry.id}:${entry.lane || ""}`).join(" | "),
-  ];
-  const baseUrl = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(state.settings.spreadsheetId)}/values/`;
-  const url = record.sheetsUpdatedRange
-    ? `${baseUrl}${encodeURIComponent(record.sheetsUpdatedRange)}?valueInputOption=RAW`
-    : `${baseUrl}${encodeURIComponent(`'${state.settings.sheetTab.replace(/'/g, "''")}'!A:U`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`;
-  try {
-    if (!hasCurrentGoogleAccessToken()) throw new Error("Google Sheets 연결이 만료되었습니다. 다시 연결해 주세요.");
-    const response = await fetch(url, {
-      method: record.sheetsUpdatedRange ? "PUT" : "POST",
-      headers: { Authorization: `Bearer ${googleAccessToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ majorDimension: "ROWS", values: [row] }),
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      if (response.status === 401) {
-        googleAccessToken = "";
-        googleAccessTokenExpiresAt = 0;
+      if (missingLocalRecords.length) {
+        result = await sharedRecordsRequest();
+        if (!Array.isArray(result.records)) throw new Error("공용 기록 응답 형식이 올바르지 않습니다.");
+        remoteRecords = result.records;
       }
-      const detail = result.error?.message || `HTTP ${response.status}`;
-      throw new Error(`Sheets 저장 실패: ${detail}`);
+      state.records = remoteRecords.map(normalizeLocalRecord);
+      state.historyUndo = [];
+      legacyRecordsToMigrate = [];
+      sharedRecordsMode = "remote";
+      persistState();
+      updateSharedRecordsStatus(`공용 Drafts 연결됨 · ${state.records.length.toLocaleString("ko-KR")}세트`);
+      renderRecordViews();
+      return true;
+    } catch (error) {
+      if (error.status === 404 && ["localhost", "127.0.0.1"].includes(location.hostname)) {
+        sharedRecordsMode = "local";
+        updateSharedRecordsStatus("로컬 미리보기 · 공용 시트 API 없음");
+        return false;
+      }
+      sharedRecordsMode = "unavailable";
+      updateSharedRecordsStatus(`공용 Drafts 연결 실패 · ${error.message}`);
+      console.error("Could not load shared scrim records.", error);
+      if (notify) showToast(`공용 기록을 불러오지 못했습니다: ${error.message}`, "error", 6500);
+      return false;
     }
-    record.sheetsSynced = true;
-    record.sheetsUpdatedRange = result.updates?.updatedRange || "";
+  })().finally(() => { sharedRecordsRefresh = null; });
+  return sharedRecordsRefresh;
+}
+
+function saveRecordToSharedDb(recordId) {
+  const recordToSave = state.records.find((entry) => entry.id === recordId);
+  if (!recordToSave) return Promise.reject(new Error("저장할 세트 기록을 찾지 못했습니다."));
+  const save = async () => {
+    if (sharedRecordsMode === "local") return recordToSave;
+    if (sharedRecordsMode !== "remote") throw new Error("공용 시트 연결을 확인한 뒤 다시 저장해 주세요.");
+    const result = await sharedRecordsRequest("POST", { record: normalizeLocalRecord(recordToSave) });
+    const savedRecord = result.records?.[0] ? normalizeLocalRecord(result.records[0]) : null;
+    if (!savedRecord || savedRecord.id !== recordId) throw new Error("공용 시트가 올바른 저장 결과를 반환하지 않았습니다.");
+    const index = state.records.findIndex((entry) => entry.id === recordId);
+    if (index >= 0) state.records[index] = savedRecord;
+    else state.records.unshift(savedRecord);
     persistState();
-    renderHistory();
-    renderDraftHistory();
-    showToast("Google Sheets에 세트 기록을 저장했습니다.");
-  } catch (error) {
-    console.error("Could not save draft to Google Sheets.", error);
-    showToast(`${error.message || "Google Sheets 저장 실패"} · 로컬 기록은 보존되었습니다. 기록 탭에서 다시 시도할 수 있어요.`, "error", 6500);
-  }
+    renderSavedRecords();
+    renderStats();
+    renderChampionRates();
+    renderPlayerMatchups();
+    updateSharedRecordsStatus(`공용 Drafts 연결됨 · ${state.records.length.toLocaleString("ko-KR")}세트`);
+    return savedRecord;
+  };
+  const queued = sharedRecordWriteQueue.then(save);
+  sharedRecordWriteQueue = queued.catch(() => {});
+  return queued;
+}
+
+function saveRecordsToSharedDb(recordIds) {
+  const uniqueIds = [...new Set(recordIds)];
+  const recordsToSave = uniqueIds
+    .map((id) => state.records.find((record) => record.id === id))
+    .filter(Boolean)
+    .map(normalizeLocalRecord);
+  const save = async () => {
+    if (sharedRecordsMode === "local") return [];
+    if (sharedRecordsMode !== "remote") throw new Error("공용 시트 연결을 확인한 뒤 다시 저장해 주세요.");
+    if (recordsToSave.length !== uniqueIds.length) throw new Error("공용 시트에 저장할 가져온 기록을 찾지 못했습니다.");
+    const savedRecords = [];
+    for (let index = 0; index < recordsToSave.length; index += 100) {
+      const batch = recordsToSave.slice(index, index + 100);
+      const result = await sharedRecordsRequest("POST", { records: batch });
+      const expectedIds = new Set(batch.map((record) => record.id));
+      if (!Array.isArray(result.records) || result.records.length !== batch.length
+        || result.records.some((record) => !expectedIds.has(record.id))
+        || new Set(result.records.map((record) => record.id)).size !== batch.length) {
+        throw new Error("공용 시트가 전체 저장 결과를 반환하지 않았습니다.");
+      }
+      savedRecords.push(...result.records.map(normalizeLocalRecord));
+    }
+    const savedById = new Map(savedRecords.map((record) => [record.id, record]));
+    const presentIds = new Set(state.records.map((record) => record.id));
+    state.records = [
+      ...savedRecords.filter((record) => !presentIds.has(record.id)),
+      ...state.records.map((record) => savedById.get(record.id) || record),
+    ];
+    persistState();
+    renderRecordViews();
+    updateSharedRecordsStatus(`공용 Drafts 연결됨 · ${state.records.length.toLocaleString("ko-KR")}세트`);
+    return savedRecords;
+  };
+  const queued = sharedRecordWriteQueue.then(save);
+  sharedRecordWriteQueue = queued.catch(() => {});
+  return queued;
+}
+
+async function deleteRecordFromSharedDb(recordId) {
+  const remove = async () => {
+    if (sharedRecordsMode !== "remote") {
+      if (sharedRecordsMode === "local") return true;
+      throw new Error("공용 시트 연결을 확인한 뒤 다시 삭제해 주세요.");
+    }
+    await sharedRecordsRequest("DELETE", null, `?id=${encodeURIComponent(recordId)}`);
+    return true;
+  };
+  const queued = sharedRecordWriteQueue.then(remove);
+  sharedRecordWriteQueue = queued.catch(() => {});
+  return queued;
 }
 
 function openSettings() {
-  $("google-client-id").value = state.settings.clientId;
-  $("spreadsheet-id").value = state.settings.spreadsheetId;
-  $("sheet-tab").value = state.settings.sheetTab || "Drafts";
   updateSettingsAuthStatus();
   $("settings-modal").hidden = false;
-  $("google-client-id").focus();
+  $("settings-account-button").focus();
 }
 
 function writePoolEditor(pools) {
@@ -1506,39 +1810,6 @@ function closeSettings() {
   $("settings-button").focus();
 }
 
-function saveSettings() {
-  const clientId = $("google-client-id").value.trim();
-  const spreadsheetId = $("spreadsheet-id").value.trim();
-  const sheetTab = $("sheet-tab").value.trim() || "Drafts";
-  if (!clientId || !spreadsheetId) {
-    showToast("Google OAuth Client ID와 스프레드시트 ID를 모두 입력해 주세요.", "error");
-    return;
-  }
-  const connectionChanged = clientId !== state.settings.clientId
-    || spreadsheetId !== state.settings.spreadsheetId
-    || sheetTab !== state.settings.sheetTab;
-  const destinationChanged = spreadsheetId !== state.settings.spreadsheetId || sheetTab !== state.settings.sheetTab;
-  state.settings.clientId = clientId;
-  state.settings.spreadsheetId = spreadsheetId;
-  state.settings.sheetTab = sheetTab;
-  if (connectionChanged) state.settings.sheetsAuthorized = false;
-  if (destinationChanged) {
-    state.records.forEach((record) => {
-      record.sheetsSynced = false;
-      record.sheetsUpdatedRange = "";
-    });
-  }
-  googleAccessToken = "";
-  googleAccessTokenExpiresAt = 0;
-  googleTokenClient = null;
-  if (!persistState()) return;
-  closeSettings();
-  showToast("Google Sheets 설정을 저장했습니다.");
-  if (!state.settings.clientId || !state.settings.spreadsheetId) return;
-  const unsynced = state.records.some((record) => !record.sheetsSynced);
-  if (authenticatedUser) connectGoogleAndSync(unsynced ? "*" : "");
-}
-
 function updateSettingsAuthStatus() {
   const email = authenticatedUser?.email || "";
   $("auth-settings-status").textContent = email
@@ -1549,6 +1820,9 @@ function updateSettingsAuthStatus() {
   $("session-label").textContent = email || "로그인 필요";
   $("session-status").classList.toggle("connected", Boolean(email));
   $("admin-nav").hidden = !authenticatedUser?.isAdmin;
+  updateSharedRecordsStatus(sharedRecordsMode === "remote"
+    ? `공용 Drafts 연결됨 · ${state.records.length.toLocaleString("ko-KR")}세트`
+    : sharedRecordsMode === "local" ? "로컬 미리보기 · 공용 시트 API 없음" : "공용 Drafts 연결을 확인하는 중입니다.");
 }
 
 async function loadAuthSession() {
@@ -1575,9 +1849,6 @@ async function startGoogleLogin() {
       const response = await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
       if (!response.ok) throw new Error(`로그아웃 실패 (HTTP ${response.status})`);
       authenticatedUser = null;
-      googleAccessToken = "";
-      googleAccessTokenExpiresAt = 0;
-      googleTokenClient = null;
       updateSettingsAuthStatus();
       $("admin-user-list").replaceChildren();
       $("admin-users-status").textContent = "관리자 인증이 필요합니다.";
@@ -1602,7 +1873,9 @@ function redirectToGoogleLogin() {
 
 function renderHistory() {
   const rows = $("history-rows");
-  const records = [...state.records].sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.gameNumber || 1) - (a.gameNumber || 1) || (b.savedAt || "").localeCompare(a.savedAt || ""));
+  const records = state.records.filter((record) => recordMatchesLeagueMode(record))
+    .map((record) => normalizeLocalRecord(record))
+    .sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.gameNumber || 1) - (a.gameNumber || 1) || (b.savedAt || "").localeCompare(a.savedAt || ""));
   const matches = groupHistoryRecords(records);
   rows.replaceChildren();
   $("history-total").textContent = `${matches.length}매치 · ${records.length}세트`;
@@ -1681,6 +1954,8 @@ function makeLckcArchiveRecords() {
   const matches = Array.isArray(window.LCKC2026_DATA) ? window.LCKC2026_DATA : [];
   const playerRows = Array.isArray(window.LCKC2026_PLAYER_DATA) ? window.LCKC2026_PLAYER_DATA : [];
   lckcArchiveRecords = matches.map((match) => {
+    const league = match.league || "LCK CL";
+    const leagueMode = league === "LCK" || league === "LCK CL" ? league : "";
     const firstTeam = match.blueFirst ? "BLUE" : "RED";
     const secondTeam = firstTeam === "BLUE" ? "RED" : "BLUE";
     const draft = {
@@ -1689,7 +1964,7 @@ function makeLckcArchiveRecords() {
     };
     const positionByPick = new Map();
     playerRows
-      .filter((row) => row.id === match.id && Number(row.game || 1) === Number(match.game || 1))
+      .filter((row) => row.league === league && row.id === match.id && Number(row.game || 1) === Number(match.game || 1))
       .forEach((row) => {
         const side = String(row.side || "").toUpperCase()
           || (normalizedTeamName(row.team) === normalizedTeamName(match.blue) ? "BLUE"
@@ -1710,23 +1985,24 @@ function makeLckcArchiveRecords() {
     const blueWon = match.blueWon === null ? null : Boolean(match.blueWon);
     const firstPick = match.blueFirst ? "선픽" : "후픽";
     return {
-      id: `lckc-2026:${match.id}`,
-      source: "LCKC",
-      league: "LCK CL",
+      id: `oe-2026:${match.id}`,
+      source: "OE",
+      league,
       date: match.date,
       matchDateTime: match.time,
       patchVersion: match.patch,
       gameNumber: match.game,
       matchType: "대회",
-      ourTeam: match.blue,
-      opponentTeam: match.red,
+      ourTeam: displayTeamName(match.blue, leagueMode),
+      opponentTeam: displayTeamName(match.red, leagueMode),
       blueTeam: "OUR",
       blueSide: "OUR",
-      blueTeamName: match.blue,
-      redTeamName: match.red,
+      blueTeamName: displayTeamName(match.blue, leagueMode),
+      redTeamName: displayTeamName(match.red, leagueMode),
       firstPick,
       redFirstPick: firstPick === "선픽" ? "후픽" : "선픽",
       result: blueWon === null ? "미정" : blueWon ? "승" : "패",
+      leagueTier: leagueMode,
       actions,
     };
   });
@@ -1735,12 +2011,20 @@ function makeLckcArchiveRecords() {
 
 function renderDraftHistoryFilters() {
   const container = $("draft-history-filters");
-  const teams = [...new Set(makeLckcArchiveRecords().flatMap((record) => [record.blueTeamName, record.redTeamName]))]
-    .sort((a, b) => a.localeCompare(b));
+  const discoveredTeams = [...new Set([...makeLckcArchiveRecords(), ...state.records]
+    .filter((record) => recordMatchesLeagueMode(record))
+    .flatMap((record) => [record.blueTeamName, record.redTeamName]))]
+    .filter(Boolean);
+  const directoryTeams = (LEAGUE_TEAM_DIRECTORY[state.leagueMode] || []).map((team) => team.code);
+  const otherTeams = discoveredTeams
+    .filter((team) => !directoryTeams.includes(team))
+    .sort((a, b) => a.localeCompare(b, "ko"));
   const filters = [
     { value: "ALL", label: "모두 보기" },
     { value: "SCRIM", label: "스크림만 보기" },
-    ...teams.map((team) => ({ value: `TEAM:${team}`, label: team })),
+    ...directoryTeams.map((team) => ({ value: `TEAM:${team}`, label: team })),
+    { value: "OTHER", label: "기타" },
+    ...otherTeams.map((team) => ({ value: `TEAM:${team}`, label: team })),
   ];
   container.replaceChildren();
   filters.forEach(({ value, label }) => {
@@ -1758,6 +2042,10 @@ function renderDraftHistory() {
   const container = $("draft-history-groups");
   renderDraftHistoryFilters();
   const selectedTeam = draftHistoryFilter.startsWith("TEAM:") ? draftHistoryFilter.slice(5) : "";
+  const otherTeamFilter = draftHistoryFilter === "OTHER";
+  const directoryTeams = (LEAGUE_TEAM_DIRECTORY[state.leagueMode] || []).map((team) => team.code);
+  const directoryTeamKeys = new Set(directoryTeams.map(rawTeamNameKey));
+  const isDirectoryTeam = (teamName) => directoryTeamKeys.has(rawTeamNameKey(teamCodeForName(teamName, state.leagueMode)));
   const isFlatView = draftHistoryGameOneOnly || draftHistoryPickFilter !== "ALL";
   $("draft-history-game-one-filter").classList.toggle("active", draftHistoryGameOneOnly);
   $("draft-history-game-one-filter").setAttribute("aria-pressed", String(draftHistoryGameOneOnly));
@@ -1765,14 +2053,22 @@ function renderDraftHistory() {
   $("draft-history-first-pick-filter").setAttribute("aria-pressed", String(draftHistoryPickFilter === "FIRST"));
   $("draft-history-second-pick-filter").classList.toggle("active", draftHistoryPickFilter === "SECOND");
   $("draft-history-second-pick-filter").setAttribute("aria-pressed", String(draftHistoryPickFilter === "SECOND"));
-  const allRecords = [...state.records, ...makeLckcArchiveRecords()];
+  const allRecords = [...state.records, ...makeLckcArchiveRecords()]
+    .filter((record) => recordMatchesLeagueMode(record));
   const records = allRecords
     .filter((record) => {
-      if (draftHistoryFilter === "SCRIM" && (record.source === "LCKC" || (record.matchType || "스크림") !== "스크림")) return false;
-      if (selectedTeam && (record.source !== "LCKC" || (record.blueTeamName !== selectedTeam && record.redTeamName !== selectedTeam))) return false;
+      const recordTeams = [
+        record.blueTeamName || record.ourTeam,
+        record.redTeamName || record.opponentTeam,
+      ].filter(Boolean);
+      const otherTeams = recordTeams.filter((team) => !isDirectoryTeam(team));
+      if (draftHistoryFilter === "SCRIM" && (record.source === "OE" || (record.matchType || "스크림") !== "스크림")) return false;
+      if (otherTeamFilter && !otherTeams.length) return false;
+      if (selectedTeam && !recordTeams.includes(selectedTeam)) return false;
       if (draftHistoryGameOneOnly && Number(record.gameNumber || 1) !== 1) return false;
+      const focusTeam = selectedTeam || (otherTeamFilter ? otherTeams[0] : "");
       if (draftHistoryPickFilter !== "ALL"
-        && (pickRoleForTeam(record, selectedTeam) === "선픽") !== (draftHistoryPickFilter === "FIRST")) return false;
+        && (pickRoleForTeam(record, focusTeam) === "선픽") !== (draftHistoryPickFilter === "FIRST")) return false;
       return true;
     })
     .sort((a, b) => (b.date || "").localeCompare(a.date || "")
@@ -1794,10 +2090,12 @@ function renderDraftHistory() {
   $("draft-history-total").textContent = `${records.length}세트`;
   $("draft-history-empty").hidden = records.length > 0;
   $("draft-history-empty").querySelector("strong").textContent = selectedTeam && !records.length
-    ? "선택한 팀의 LCK CL 밴픽 기록이 없습니다."
-    : draftHistoryFilter === "SCRIM" && !records.length
-      ? "저장된 스크림 밴픽 기록이 없습니다."
-      : "아직 저장된 밴픽 기록이 없습니다.";
+    ? `선택한 팀의 ${state.leagueMode} 밴픽 기록이 없습니다.`
+    : otherTeamFilter && !records.length
+      ? "기타 팀의 밴픽 기록이 없습니다."
+      : draftHistoryFilter === "SCRIM" && !records.length
+        ? "저장된 스크림 밴픽 기록이 없습니다."
+        : "아직 저장된 밴픽 기록이 없습니다.";
   $("draft-history-load-more-wrap").hidden = visibleRecords.length >= records.length;
   $("draft-history-load-more").textContent = `더 보기 (${visibleRecords.length} / ${records.length})`;
   if (isFlatView) {
@@ -1965,27 +2263,34 @@ function makeDraftArchiveChampionCell(slot, kind, pickIndex, side, pickRole) {
   return cell;
 }
 
-function deleteHistoryRecord(recordId) {
+async function deleteHistoryRecord(recordId) {
   const index = state.records.findIndex((record) => record.id === recordId);
   if (index < 0) {
     showToast("삭제할 세트 기록을 찾지 못했습니다.", "error");
     return;
   }
-  const [record] = state.records.splice(index, 1);
+  const record = state.records[index];
+  try {
+    await deleteRecordFromSharedDb(recordId);
+  } catch (error) {
+    console.error("Could not delete the shared scrim record.", error);
+    showToast(`공용 시트에서 기록을 삭제하지 못했습니다: ${error.message}`, "error", 6500);
+    return;
+  }
+  const currentIndex = state.records.findIndex((saved) => saved.id === recordId);
+  if (currentIndex >= 0) state.records.splice(currentIndex, 1);
   const previousUndo = [...state.historyUndo];
-  state.historyUndo = [...previousUndo, { record, index }].slice(-50);
-  if (!persistState()) {
-    state.records.splice(index, 0, record);
+  state.historyUndo = [...previousUndo, { record, index: currentIndex < 0 ? index : currentIndex }].slice(-50);
+  if (!persistState() && sharedRecordsMode !== "remote") {
+    state.records.splice(Math.min(index, state.records.length), 0, record);
     state.historyUndo = previousUndo;
     return;
   }
-  renderHistory();
-  renderDraftHistory();
-  const sheetsNote = record.sheetsSynced ? " Google Sheets에 저장된 행은 유지됩니다." : "";
-  showToast(`GAME ${record.gameNumber || 1} 브라우저 기록을 삭제했습니다. 되돌리기 버튼으로 복원할 수 있습니다.${sheetsNote}`);
+  renderRecordViews();
+  showToast(`GAME ${record.gameNumber || 1} 기록을 공용 시트에서 삭제했습니다. 되돌리기 버튼으로 복원할 수 있습니다.`);
 }
 
-function undoHistoryDelete() {
+async function undoHistoryDelete() {
   const deleted = state.historyUndo[state.historyUndo.length - 1];
   if (!deleted) return;
   const { record, index } = deleted;
@@ -1996,14 +2301,23 @@ function undoHistoryDelete() {
   const previousRecords = [...state.records];
   state.historyUndo = state.historyUndo.slice(0, -1);
   state.records.splice(Math.min(index, state.records.length), 0, record);
-  if (!persistState()) {
+  if (sharedRecordsMode === "remote") {
+    try {
+      await saveRecordToSharedDb(record.id);
+    } catch (error) {
+      state.records = previousRecords;
+      state.historyUndo = [...state.historyUndo, deleted].slice(-50);
+      showToast(`공용 시트에서 기록을 복원하지 못했습니다: ${error.message}`, "error", 6500);
+      return;
+    }
+  }
+  if (!persistState() && sharedRecordsMode !== "remote") {
     state.records = previousRecords;
     state.historyUndo = [...state.historyUndo, deleted].slice(-50);
     return;
   }
-  renderHistory();
-  renderDraftHistory();
-  showToast(`GAME ${record.gameNumber || 1} 기록을 복원했습니다.`);
+  renderRecordViews();
+  showToast(`GAME ${record.gameNumber || 1} 기록을 공용 시트에 복원했습니다.`);
 }
 
 function formatDateKey(date) {
@@ -2192,12 +2506,14 @@ function renderStats() {
   const teamFilter = $("stats-team-filter");
   const selectedTeam = teamFilter.value || "ALL";
   const allRecords = [...state.records, ...makeLckcArchiveRecords()];
-  const availableLeagues = CHAMPION_RATE_LEAGUES;
-  if (!statsLeagues) statsLeagues = new Set(availableLeagues);
+  const availableLeagueFilters = analysisLeagueFiltersForMode();
+  const availableLeagues = availableLeagueFilters.map(({ value }) => value);
+  if (!statsLeagues) statsLeagues = new Set(ANALYSIS_LEAGUE_FILTERS.map(({ value }) => value));
   const selectedLeagues = availableLeagues.filter((league) => statsLeagues.has(league));
   const allLeaguesSelected = selectedLeagues.length === availableLeagues.length;
   const leagueKey = selectedLeagues.join("|");
-  const leagueRecords = allRecords.filter((record) => allLeaguesSelected || statsLeagues.has(recordLeague(record)));
+  const selectedLeagueSet = new Set(selectedLeagues);
+  const leagueRecords = allRecords.filter((record) => selectedLeagueSet.has(recordLeague(record)));
   const patches = [...new Set(leagueRecords.map((record) => record.patchVersion).filter(Boolean))]
     .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
   const recentPatches = patches.slice(0, 5);
@@ -2216,7 +2532,7 @@ function renderStats() {
   leagueFilters.replaceChildren();
   [
     { value: "ALL", label: "전체" },
-    ...availableLeagues.map((league) => ({ value: league, label: league })),
+    ...availableLeagueFilters,
   ].forEach(({ value, label }) => {
     const active = value === "ALL" ? allLeaguesSelected : statsLeagues.has(value);
     const button = document.createElement("button");
@@ -2269,7 +2585,7 @@ function renderStats() {
     if ($("stats-game-filter").value === "1" && !isMatchOpeningGame(record.gameNumber)) return false;
     if ($("stats-type-filter").value !== "ALL" && ($("stats-type-filter").value !== (record.matchType || "스크림"))) return false;
     const focusTeam = selectedTeam === "ALL"
-      ? record.source === "LCKC" ? record.blueTeamName : record.ourTeam
+      ? ["LCKC", "OE"].includes(record.source) ? record.blueTeamName : record.ourTeam
       : selectedTeam;
     if ($("stats-pick-filter").value !== "ALL" && teamPickRole(record, focusTeam) !== $("stats-pick-filter").value) return false;
     if ($("stats-side-filter").value !== "ALL" && teamSide(record, focusTeam) !== $("stats-side-filter").value) return false;
@@ -2278,7 +2594,7 @@ function renderStats() {
   const records = filtered.map((record) => ({
     record,
     team: selectedTeam === "ALL"
-      ? record.source === "LCKC" ? record.blueTeamName : record.ourTeam
+      ? ["LCKC", "OE"].includes(record.source) ? record.blueTeamName : record.ourTeam
       : selectedTeam,
   }));
   const outcomes = records.map(({ record, team }) => outcomeForTeam(record, team)).filter(Boolean);
@@ -2366,15 +2682,23 @@ function renderStats() {
 }
 
 function recordLeague(record) {
-  if (record.league) return record.league;
-  if (record.source === "LCKC") return "LCK CL";
-  return record.matchType === "스크림" || !record.source ? KRX_CL_SCRIM_LEAGUE : "";
+  if (record.matchType === "스크림" || !record.source) return scrimLeagueForTier(leagueModeForRecord(record));
+  return analysisLeagueCategory(record.league);
+}
+
+function analysisLeagueCategory(league) {
+  const value = String(league || "").trim();
+  if (value === "LCK" || value === "LCK CL" || value === "LPL"
+    || value === LCK_SCRIM_LEAGUE || value === KRX_CL_SCRIM_LEAGUE) return value;
+  if (INTERNATIONAL_LEAGUES.has(value)) return "INTERNATIONAL";
+  if (value === "KeSPA Cup") return "LCK";
+  return "";
 }
 
 function makeKrxScrimChampionRows() {
   const lanePositions = { TOP: "top", JUNGLE: "jng", MID: "mid", ADC: "adc", SUPPORT: "sup" };
   return state.records
-    .filter((record) => recordLeague(record) === KRX_CL_SCRIM_LEAGUE)
+    .filter((record) => ["LCK", "LCK CL"].includes(leagueModeForRecord(record)))
     .flatMap((record) => {
       const picks = (Array.isArray(record.actions) ? record.actions : [])
         .filter((entry) => entry?.kind === "PICK" && entry.id && entry.team);
@@ -2390,7 +2714,8 @@ function makeKrxScrimChampionRows() {
         return [{
           id: record.id,
           game: Number(record.gameNumber) || 1,
-          league: KRX_CL_SCRIM_LEAGUE,
+          league: scrimLeagueForTier(leagueModeForRecord(record)),
+          sourceLeague: leagueModeForRecord(record),
           patch: record.patchVersion,
           position,
           champion: entry.id,
@@ -2405,7 +2730,14 @@ function makeKrxScrimChampionRows() {
 
 function getChampionRateSourceRows() {
   const playerRows = Array.isArray(window.LCKC2026_PLAYER_DATA) ? window.LCKC2026_PLAYER_DATA : [];
-  return [...playerRows, ...makeKrxScrimChampionRows()];
+  const officialRows = playerRows.flatMap((row) => {
+    const league = analysisLeagueCategory(row.league);
+    return league ? [{ ...row, sourceLeague: row.league, league }] : [];
+  });
+  return [
+    ...officialRows,
+    ...makeKrxScrimChampionRows(),
+  ];
 }
 
 function playerNameForRow(row) {
@@ -2476,10 +2808,50 @@ function createPlayerMatchupChampionCell(championId) {
   return cell;
 }
 
+function makePlayerMatchupScrimRows() {
+  const lanePositions = { TOP: "top", JUNGLE: "jng", MID: "mid", ADC: "adc", SUPPORT: "sup" };
+  return state.records.filter((record) => ["LCK", "LCK CL"].includes(leagueModeForRecord(record))).flatMap((record) => {
+    const picks = (Array.isArray(record.actions) ? record.actions : [])
+      .filter((entry) => entry?.kind === "PICK" && entry.id && entry.team && entry.player);
+    return picks.flatMap((entry) => {
+      const opponent = picks.find((pick) => pick.team !== entry.team && pick.lane === entry.lane && pick.player);
+      const team = entry.team === "BLUE"
+        ? record.blueTeamName || record.ourTeam
+        : record.redTeamName || record.opponentTeam;
+      const outcome = outcomeForTeam(record, team);
+      const position = lanePositions[entry.lane];
+      if (!opponent || !team || !outcome || !position) return [];
+      return [{
+        id: `scrim:${record.id}`,
+        date: record.date || "",
+        league: scrimLeagueForTier(leagueModeForRecord(record)),
+        team,
+        player: entry.player,
+        side: entry.team,
+        position,
+        champion: entry.id,
+        opponentChampion: opponent.id,
+        pickRole: teamPickRole(record, team) === "선픽" ? "FIRST" : "SECOND",
+        won: outcome === "승",
+        gd15: null,
+        source: "SCRIM",
+      }];
+    });
+  });
+}
+
 function renderPlayerMatchups() {
-  const sourceRows = Array.isArray(window.LCKC2026_PLAYER_DATA)
-    ? window.LCKC2026_PLAYER_DATA.filter((row) => playerNameForRow(row) && row.champion && row.position)
+  const officialRows = Array.isArray(window.LCKC2026_PLAYER_DATA)
+    ? window.LCKC2026_PLAYER_DATA.filter((row) => ["LCK", "LCK CL"].includes(row.league)
+      && playerNameForRow(row) && row.champion && row.position)
     : [];
+  const scrimRows = playerMatchupIncludeScrims ? makePlayerMatchupScrimRows() : [];
+  const sourceRows = [...officialRows, ...scrimRows];
+  document.querySelectorAll("[data-player-matchup-source]").forEach((button) => {
+    const active = (button.dataset.playerMatchupSource === "ALL") === playerMatchupIncludeScrims;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
   playerMatchupNames = [...new Set(sourceRows.map(playerNameForRow))].sort((a, b) => a.localeCompare(b, "ko"));
   playerMatchupPlayersByTeam = new Map();
   sourceRows.forEach((row) => {
@@ -2521,7 +2893,7 @@ function renderPlayerMatchups() {
 
   const rowsByMatchPosition = new Map();
   sourceRows.forEach((row) => {
-    const key = `${row.id}|${String(row.position).toLowerCase()}`;
+    const key = `${row.league}|${row.id}|${String(row.position).toLowerCase()}`;
     if (!rowsByMatchPosition.has(key)) rowsByMatchPosition.set(key, []);
     rowsByMatchPosition.get(key).push(row);
   });
@@ -2534,7 +2906,7 @@ function renderPlayerMatchups() {
   const allMatchups = [];
   if (playerOne && playerTwo && playerNameKey(playerOne) !== playerNameKey(playerTwo)) {
     playerOneRows.forEach((rowOne) => {
-      const opponent = (rowsByMatchPosition.get(`${rowOne.id}|${String(rowOne.position).toLowerCase()}`) || [])
+      const opponent = (rowsByMatchPosition.get(`${rowOne.league}|${rowOne.id}|${String(rowOne.position).toLowerCase()}`) || [])
         .find((row) => playerNameKey(playerNameForRow(row)) === playerNameKey(playerTwo) && row.side !== rowOne.side);
       if (!opponent) return;
       allMatchups.push({ playerOne: rowOne, playerTwo: opponent });
@@ -2569,8 +2941,11 @@ function renderPlayerMatchups() {
   const appendChampionPanel = (panelTitle, stats, side, enabled, panelKey) => {
     const panel = document.createElement("section");
     panel.className = "panel player-matchup-champion-panel";
+    const panelHeading = document.createElement("div");
+    panelHeading.className = "player-matchup-champion-heading";
     const heading = document.createElement("h2");
     heading.textContent = panelTitle;
+    panelHeading.appendChild(heading);
     const list = document.createElement("ol");
     list.className = "player-matchup-champion-list";
     if (enabled && stats.length) {
@@ -2603,22 +2978,21 @@ function renderPlayerMatchups() {
         list.appendChild(row);
       });
       if (stats.length > 5) {
-        const moreRow = document.createElement("li");
         const moreButton = document.createElement("button");
         moreButton.type = "button";
         moreButton.className = "player-matchup-more";
         moreButton.textContent = playerMatchupExpanded[panelKey] ? "접기" : `더보기 (${stats.length - 5})`;
+        moreButton.setAttribute("aria-expanded", String(Boolean(playerMatchupExpanded[panelKey])));
         moreButton.addEventListener("click", () => {
           playerMatchupExpanded[panelKey] = !playerMatchupExpanded[panelKey];
           renderPlayerMatchups();
         });
-        moreRow.appendChild(moreButton);
-        list.appendChild(moreRow);
+        panelHeading.appendChild(moreButton);
       }
     } else {
       list.appendChild(createPlayerMatchupEmpty(enabled ? "기록이 없습니다." : "선수를 선택해 주세요."));
     }
-    panel.append(heading, list);
+    panel.append(panelHeading, list);
     championGrid.appendChild(panel);
   };
 
@@ -2668,8 +3042,12 @@ function renderPlayerMatchups() {
 
   const wins = filteredMatchups.filter(({ playerOne: row }) => row.won).length;
   const losses = filteredMatchups.length - wins;
-  const averageGoldDiff = filteredMatchups.length
-    ? filteredMatchups.reduce((total, { playerOne: row }) => total + (Number(row.gd15) || 0), 0) / filteredMatchups.length
+  const goldDiffRows = filteredMatchups.map(({ playerOne: row }) => row.gd15)
+    .filter((value) => value !== null && value !== undefined && value !== "")
+    .map(Number)
+    .filter(Number.isFinite);
+  const averageGoldDiff = goldDiffRows.length
+    ? goldDiffRows.reduce((total, value) => total + value, 0) / goldDiffRows.length
     : null;
   [
     ["횟수", `${filteredMatchups.length}회`],
@@ -2857,9 +3235,8 @@ function closePlayerMatchupDetails() {
   $("player-matchup-modal").hidden = true;
 }
 
-function getAvailableChampionRateLeagues(sourceRows) {
-  return CHAMPION_RATE_LEAGUES.filter((league) => league === KRX_CL_SCRIM_LEAGUE
-    || sourceRows.some((row) => row.league === league));
+function getAvailableChampionRateLeagues() {
+  return analysisLeagueFiltersForMode().map(({ value }) => value);
 }
 
 function championRateSearchKey(value) {
@@ -2916,7 +3293,7 @@ function updateChampionRatePositionButtons(rows) {
 }
 
 function championRateGameKey(row) {
-  return `${row.league || ""}|${row.id || ""}`;
+  return `${row.sourceLeague || row.league || ""}|${row.id || ""}`;
 }
 
 function championRateTeamKey(team) {
@@ -3105,9 +3482,8 @@ function renderChampionRates() {
   const board = $("champion-rate-board");
   const total = $("champion-rate-total");
   const sourceRows = getChampionRateSourceRows();
-  const availableLeagues = getAvailableChampionRateLeagues(sourceRows);
-  if (!championRateLeagues) championRateLeagues = new Set(availableLeagues);
-  else championRateLeagues = new Set(availableLeagues.filter((league) => championRateLeagues.has(league)));
+  const availableLeagues = getAvailableChampionRateLeagues();
+  if (!championRateLeagues) championRateLeagues = new Set(ANALYSIS_LEAGUE_FILTERS.map(({ value }) => value));
   const leagueFilters = $("champion-rate-leagues");
   leagueFilters.replaceChildren();
   [
@@ -3116,7 +3492,7 @@ function renderChampionRates() {
   ].forEach(({ value, label }) => {
     const button = document.createElement("button");
     const active = value === "ALL"
-      ? championRateLeagues.size === availableLeagues.length
+      ? availableLeagues.every((league) => championRateLeagues.has(league))
       : championRateLeagues.has(value);
     button.type = "button";
     button.className = `champion-rate-league-button${active ? " active" : ""}`;
@@ -3175,7 +3551,7 @@ function renderChampionRates() {
     && ($("champion-rate-game-filter").value !== "1" || isMatchOpeningGame(row.game ?? row.gameNumber)));
   const selectedChampion = updateChampionRatePositionButtons(filtered);
   renderChampionRateAnalysis(filtered, selectedChampion);
-  const gameCount = new Set(filtered.map((row) => row.id)).size;
+  const gameCount = new Set(filtered.map(championRateGameKey)).size;
   total.textContent = `${gameCount.toLocaleString("ko-KR")}경기 · ${filtered.length.toLocaleString("ko-KR")} 포지션 기록`;
   document.querySelectorAll("[data-champion-rate-pick]").forEach((button) => {
     const active = button.dataset.championRatePick === championRatePickFilter;
@@ -3641,7 +4017,8 @@ function championText(value) {
 }
 
 function normalizedTeamName(value) {
-  return String(value || "").toLocaleLowerCase("ko").replace(/[^a-z0-9가-힣]/g, "");
+  const team = teamDirectoryEntry(value);
+  return rawTeamNameKey(team?.code || value);
 }
 
 function prepareGridGameImport(game, fallbackGameNumber, knownOpponentName, seriesPatch) {
@@ -3784,7 +4161,7 @@ function prepareGridGameImport(game, fallbackGameNumber, knownOpponentName, seri
   };
 }
 
-function applyGridSeries(gridState) {
+async function applyGridSeries(gridState) {
   const sourceGames = gridState.games.map((game, index) => ({
     game,
     gameNumber: Number.isInteger(Number(game.sequenceNumber)) && Number(game.sequenceNumber) > 0
@@ -3900,18 +4277,27 @@ function applyGridSeries(gridState) {
   updateTeamChoices();
   updateRequiredFieldIndicators();
   updateGameLabel();
-  if (!persistState()) throw new Error("가져온 밴픽을 브라우저에 저장하지 못했습니다.");
+  if (!persistState() && sharedRecordsMode !== "remote") throw new Error("가져온 밴픽을 브라우저에 저장하지 못했습니다.");
   renderBoard();
   renderChampions();
+  let sharedSaveError = "";
   if (autoSavedCount) {
     renderSavedRecords();
-    autoSavedRecordIds.forEach(syncRecordToGoogleSheet);
+    try {
+      await saveRecordsToSharedDb(autoSavedRecordIds);
+    } catch (error) {
+      sharedSaveError = error.message;
+      console.error("Could not save imported scrim records to the shared sheet.", error);
+    }
   }
 
+  if (sharedSaveError) missingInfo.push(`공용 시트 저장 실패: ${sharedSaveError}`);
   const details = missingInfo.length
     ? `\n\n추가 확인/입력 필요:\n${missingInfo.map((item) => `• ${item}`).join("\n")}`
     : "\n\n밴픽과 팀 정보가 모두 확인되었습니다.";
-  const savedNotice = autoSavedCount ? ` 기록 ${autoSavedCount}세트를 자동 저장했습니다.` : "";
+  const savedNotice = autoSavedCount
+    ? sharedSaveError ? ` 기록 ${autoSavedCount}세트를 불러왔지만 공용 저장에 실패했습니다.` : ` 기록 ${autoSavedCount}세트를 저장했습니다.`
+    : "";
   showCenterPopup(`Grid에서 ${importedGames.length}세트 밴픽을 불러왔습니다.${savedNotice}${details}`, missingInfo.length ? "가져오기 완료 · 확인 필요" : "그리드 가져오기 완료");
 }
 
@@ -4180,12 +4566,12 @@ function applyLegacyGridRows(rows) {
   showCenterPopup(`그리드 파일을 불러왔습니다.\n${filled}개 슬롯에 데이터를 적용했습니다.`, "그리드 가져오기 완료");
 }
 
-function applyGridRows(rows) {
+async function applyGridRows(rows) {
   if (!rows.length) throw new Error("그리드 JSON 데이터가 없거나 JSONL 형식이 올바르지 않습니다.");
   if (!championList.length) throw new Error("챔피언 데이터를 불러온 뒤 다시 시도해 주세요.");
   const gridRow = rows.find((item) => item?.seriesState && Array.isArray(item.seriesState.games));
   if (gridRow) {
-    applyGridSeries(gridRow.seriesState);
+    await applyGridSeries(gridRow.seriesState);
     return;
   }
   applyLegacyGridRows(rows);
@@ -4203,7 +4589,7 @@ async function importGridFile(file) {
     } else {
       text = await file.text();
     }
-    applyGridRows(parseGridRows(text));
+    await applyGridRows(parseGridRows(text));
   } catch (error) {
     console.error("Could not import grid file.", error);
     showCenterPopup(error.message || "그리드 파일을 불러오지 못했습니다.", "그리드 가져오기 실패");
@@ -4240,7 +4626,7 @@ function initForm() {
     $(id).addEventListener("input", () => syncMetadataFromForm(false));
     $(id).addEventListener("change", () => {
       syncMetadataFromForm();
-      if (id === "our-team") updateTeamChoices();
+      if (id === "our-team" || id === "opponent-team") updateTeamChoices();
     });
   });
   $("match-result").addEventListener("input", () => syncMetadataFromForm(false));
@@ -4256,8 +4642,6 @@ function initForm() {
     }
     maybeAutoSaveCurrentGame(true);
   });
-  $("opponent-team-choice").addEventListener("change", () => handleTeamChoice("opponent-team", "opponent-team-choice"));
-
   document.querySelectorAll(".nav-link").forEach((button) => button.addEventListener("click", () => setView(button.dataset.view)));
   $("history-shortcut").addEventListener("click", () => setView("history"));
   $("grid-import-input").addEventListener("change", (event) => {
@@ -4282,12 +4666,16 @@ function initForm() {
   $("settings-button").addEventListener("click", openSettings);
   $("account-button").addEventListener("click", startGoogleLogin);
   $("settings-account-button").addEventListener("click", startGoogleLogin);
+  $("shared-records-refresh").addEventListener("click", () => void refreshSharedRecords());
+  document.querySelectorAll("[data-league-mode]").forEach((button) => {
+    button.addEventListener("click", () => setLeagueMode(button.dataset.leagueMode));
+  });
+  renderLeagueModeButtons();
   $("admin-add-user-form").addEventListener("submit", (event) => {
     event.preventDefault();
     const email = $("admin-user-email").value.trim();
     if (email) updateAllowedUser(email, "POST");
   });
-  $("connect-sheets-button").addEventListener("click", saveSettings);
   $("history-export").addEventListener("click", exportRecords);
   $("draft-history-load-more").addEventListener("click", () => {
     draftHistoryVisibleCount += 60;
@@ -4400,6 +4788,12 @@ function initForm() {
     playerMatchupPickFilter = button.dataset.playerMatchupPick;
     renderPlayerMatchups();
   });
+  document.querySelectorAll("[data-player-matchup-source]").forEach((button) => {
+    button.addEventListener("click", () => {
+      playerMatchupIncludeScrims = button.dataset.playerMatchupSource === "ALL";
+      renderPlayerMatchups();
+    });
+  });
   $("player-matchup-modal-close").addEventListener("click", closePlayerMatchupDetails);
   $("player-matchup-modal").addEventListener("click", (event) => {
     if (event.target === $("player-matchup-modal")) closePlayerMatchupDetails();
@@ -4423,9 +4817,12 @@ function initForm() {
     if (!button) return;
     const selected = button.dataset.championRateLeague;
     if (selected === "ALL") {
-      const availableLeagues = getAvailableChampionRateLeagues(getChampionRateSourceRows());
+      const availableLeagues = getAvailableChampionRateLeagues();
       const allSelected = availableLeagues.every((league) => championRateLeagues.has(league));
-      championRateLeagues = allSelected ? new Set() : new Set(availableLeagues);
+      availableLeagues.forEach((league) => {
+        if (allSelected) championRateLeagues.delete(league);
+        else championRateLeagues.add(league);
+      });
     } else if (championRateLeagues.has(selected)) {
       championRateLeagues.delete(selected);
     } else {
@@ -4442,8 +4839,12 @@ function initForm() {
     if (!button) return;
     const selected = button.dataset.statsLeague;
     if (selected === "ALL") {
-      const allSelected = CHAMPION_RATE_LEAGUES.every((league) => statsLeagues.has(league));
-      statsLeagues = allSelected ? new Set() : new Set(CHAMPION_RATE_LEAGUES);
+      const availableLeagues = analysisLeagueFiltersForMode().map(({ value }) => value);
+      const allSelected = availableLeagues.every((league) => statsLeagues.has(league));
+      availableLeagues.forEach((league) => {
+        if (allSelected) statsLeagues.delete(league);
+        else statsLeagues.add(league);
+      });
     } else if (statsLeagues.has(selected)) {
       statsLeagues.delete(selected);
     } else {
@@ -4467,7 +4868,11 @@ function initForm() {
     if (event.key !== STORAGE_KEY || !event.newValue) return;
     try {
       const external = JSON.parse(event.newValue);
-      state.records = Array.isArray(external.records) ? external.records : state.records;
+      if (sharedRecordsMode === "remote") {
+        void refreshSharedRecords({ notify: false });
+        return;
+      }
+      state.records = Array.isArray(external.records) ? external.records.map(normalizeLocalRecord) : state.records;
       state.historyUndo = Array.isArray(external.historyUndo) ? external.historyUndo.slice(-50) : state.historyUndo;
       updateTeamChoices();
       renderHistory();
@@ -4477,6 +4882,14 @@ function initForm() {
       console.error("Could not apply shared browser storage update.", error);
     }
   });
+  window.addEventListener("focus", () => {
+    if (sharedRecordsMode === "remote") void refreshSharedRecords({ notify: false });
+  });
+  window.setInterval(() => {
+    if (sharedRecordsMode === "remote" && document.visibilityState === "visible") {
+      void refreshSharedRecords({ notify: false });
+    }
+  }, 60_000);
 }
 
 async function init() {
@@ -4487,6 +4900,8 @@ async function init() {
   renderDraftHistory();
   updateSettingsAuthStatus();
   await Promise.all([loadChampions(), loadAuthSession()]);
+  await refreshSharedRecords();
+  renderRecordViews();
 }
 
 init();

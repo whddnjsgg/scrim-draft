@@ -2,10 +2,13 @@ name: Daily OE Data Update
 
 on:
   schedule:
-    # 매일 한국 시간(KST) 오후 10:00 (UTC 13:00) 자동 실행
-    - cron: '0 13 * * *'
+    # 매일 한국 시간(KST) 오전 10:00 (UTC 01:00) 자동 실행
+    - cron: '0 1 * * *'
   # GitHub 웹페이지에서 수동으로 즉시 실행할 수 있는 버튼 추가
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   update-data:

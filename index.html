@@ -44,6 +44,10 @@
           <button class="nav-link" data-view="champion-rates">챔피언 승률</button>
           <button class="nav-link" data-view="player-matchups">선수 매치업</button>
           <button class="nav-link" id="admin-nav" data-view="admin" hidden>관리자</button>
+          <div class="league-mode-switch" role="group" aria-label="전역 리그 선택">
+            <button type="button" class="league-mode-button" data-league-mode="LCK" aria-pressed="false">LCK</button>
+            <button type="button" class="league-mode-button active" data-league-mode="LCK CL" aria-pressed="true">LCK CL</button>
+          </div>
         </nav>
         <div class="top-actions">
           <span class="session-status" id="session-status">
@@ -91,8 +95,8 @@
             <span class="versus-mark">VS</span>
             <div class="match-field team-field">
               <label for="opponent-team">상대 팀</label>
-              <select id="opponent-team-choice" class="team-choice" aria-label="상대 팀 목록"></select>
-              <input id="opponent-team" type="text" maxlength="24" placeholder="팀 이름 직접 입력" />
+            <input id="opponent-team" type="text" maxlength="24" list="opponent-team-options" placeholder="팀 이름 입력" />
+            <datalist id="opponent-team-options"></datalist>
             </div>
             <div class="match-field compact-field">
               <label for="blue-team">블루팀</label>
@@ -119,6 +123,16 @@
               </div>
             </div>
           </section>
+
+          <details class="panel player-roster-assignment" id="player-roster-assignment">
+            <summary>스크림 선수 로스터 <span>기본값은 OE 최근 출전 데이터이며 직접 수정할 수 있습니다.</span></summary>
+            <div class="player-roster-table-wrap">
+              <table class="player-roster-table">
+                <thead><tr><th>포지션</th><th id="player-roster-our-heading">우리 팀 선수</th><th id="player-roster-opponent-heading">상대 팀 선수</th></tr></thead>
+                <tbody id="player-roster-rows"></tbody>
+              </table>
+            </div>
+          </details>
 
           <section class="draft-room panel" aria-label="밴픽 보드와 챔피언 선택">
             <div class="ban-formation">
@@ -226,9 +240,6 @@
         </section>
 
         <section class="view" id="stats-view">
-          <div class="page-heading">
-            <div><div class="eyebrow">TEAM INSIGHTS</div><h1>전략을 <span>읽어보세요.</span></h1><p class="page-subtitle">팀·세트·선후픽·진영별 스크림 및 대회 기록을 분석합니다.</p></div>
-          </div>
           <div class="analysis-filters panel">
             <div class="analysis-primary-filters">
               <div class="champion-rate-league-filter">
@@ -318,6 +329,13 @@
                 <div class="player-matchup-suggestions" id="player-matchup-player-two-options" role="group" aria-label="선수 2 검색 결과" hidden></div>
               </span>
             </div>
+            <div class="player-matchup-source-filter">
+              <span>경기 데이터</span>
+              <div class="player-matchup-source-buttons" role="group" aria-label="선수 매치업 스크림 기록 포함 여부">
+                <button type="button" class="active" data-player-matchup-source="OE" aria-pressed="true">스크림 기록 미포함</button>
+                <button type="button" data-player-matchup-source="ALL" aria-pressed="false">스크림 기록 포함</button>
+              </div>
+            </div>
           </section>
           <div class="player-matchup-champion-grid" id="player-matchup-champion-grid"></div>
           <section class="panel player-matchup-results">
@@ -396,21 +414,14 @@
         <button class="modal-close" data-close-modal aria-label="닫기">×</button>
         <div class="eyebrow">TEAM WORKSPACE</div>
         <h2 id="settings-title">연동 설정</h2>
-        <p class="modal-description">Google Sheets를 연결하면 자동 저장한 세트 기록을 공유 시트에 반영합니다. API 비밀 값은 브라우저에 저장하지 않습니다.</p>
+        <p class="modal-description">로그인한 팀원은 별도 시트 설정 없이 공용 스크림 기록을 조회하고 저장할 수 있습니다.</p>
         <div class="settings-section">
           <div class="settings-label"><span class="settings-icon google-icon">G</span><span><strong>Google 계정</strong><small id="auth-settings-status">허용된 Google 계정만 로그인할 수 있습니다.</small></span></div>
           <button class="button button-outline button-small" id="settings-account-button">Google 로그인</button>
         </div>
         <div class="settings-section sheets-settings">
-          <div class="settings-label"><span class="settings-icon sheets-icon">▦</span><span><strong>Google Sheets</strong><small>OAuth 브라우저 클라이언트로 안전하게 연결합니다.</small></span></div>
-          <label class="settings-input-label" for="google-client-id">Google OAuth Client ID</label>
-          <input class="settings-input" id="google-client-id" type="text" placeholder="000000000000-abc123.apps.googleusercontent.com" autocomplete="off" />
-          <label class="settings-input-label" for="spreadsheet-id">스프레드시트 ID</label>
-          <input class="settings-input" id="spreadsheet-id" type="text" placeholder="docs.google.com/spreadsheets/d/ 뒤의 ID" autocomplete="off" />
-          <label class="settings-input-label" for="sheet-tab">시트 탭 이름</label>
-          <input class="settings-input" id="sheet-tab" type="text" value="Drafts" maxlength="60" />
-          <div class="settings-help">시트 탭의 첫 행에 헤더를 만들어 주세요. Google 계정은 해당 시트에 편집 권한이 있어야 합니다.</div>
-          <button class="button button-primary settings-connect" id="connect-sheets-button">설정 저장 및 Google 연결</button>
+          <div class="settings-label"><span class="settings-icon sheets-icon">▦</span><span><strong>공용 Google Sheets</strong><small id="shared-records-status">공용 Drafts 연결을 확인하는 중입니다.</small></span><button class="button button-outline button-small" id="shared-records-refresh" type="button">새로고침</button></div>
+          <div class="settings-help">접근 권한이 있는 계정은 서버의 서비스 계정을 통해 같은 Drafts 데이터를 조회하고 저장합니다. 연결 정보는 Cloudflare 환경 변수에서 관리합니다.</div>
         </div>
         <button class="text-button modal-cancel" data-close-modal>닫기</button>
       </section>

@@ -11,7 +11,10 @@ if (-not (Test-Path -LiteralPath $CsvPath -PathType Leaf)) {
   throw "CSV file not found: $CsvPath"
 }
 
-$supportedLeagues = @("LCKC", "LCK", "KeSPA Cup", "LPL", "WLDs", "Worlds", "World Championship")
+$supportedLeagues = @(
+  "LCKC", "LCK", "KeSPA Cup", "LPL",
+  "EWC", "FST", "MSI", "WLDs", "Worlds", "World Championship", "WSCI"
+)
 $oeRows = @(Import-Csv -LiteralPath $CsvPath | Where-Object {
   $_.year -eq "2026" -and $_.league -in $supportedLeagues
 })
@@ -20,9 +23,9 @@ if (-not $oeRows.Count) {
   throw "The CSV does not contain 2026 Oracle's Elixir rows for the supported leagues."
 }
 
-$teamRows = @($oeRows | Where-Object { $_.league -eq "LCKC" -and $_.position -eq "team" })
+$teamRows = @($oeRows | Where-Object { $_.position -eq "team" })
 if (-not $teamRows.Count) {
-  throw "The CSV does not contain 2026 LCKC team rows."
+  throw "The CSV does not contain 2026 team rows for the supported leagues."
 }
 
 function Get-DraftFields {
@@ -61,7 +64,7 @@ function Get-LeagueLabel {
   return $League
 }
 
-$matches = foreach ($group in ($teamRows | Group-Object gameid)) {
+$matches = foreach ($group in ($teamRows | Group-Object { "$($_.league)|$($_.gameid)" })) {
   $blueRows = @($group.Group | Where-Object { $_.side -eq "Blue" })
   $redRows = @($group.Group | Where-Object { $_.side -eq "Red" })
   if ($blueRows.Count -ne 1 -or $redRows.Count -ne 1) {
@@ -76,11 +79,12 @@ $matches = foreach ($group in ($teamRows | Group-Object gameid)) {
 
   $blueWon = if ($blue.result -eq "1") { $true } elseif ($blue.result -eq "0") { $false } else { $null }
   [pscustomobject]@{
-    id = $group.Name
+    id = $blue.gameid
     date = $blue.date.Substring(0, 10)
     time = $blue.date
     game = [int]$blue.game
     patch = $blue.patch
+    league = Get-LeagueLabel $blue.league $blue.date
     blue = $blue.teamname
     red = $red.teamname
     blueFirst = $blue.firstPick -eq "1"
@@ -107,18 +111,18 @@ $playersBySidePosition = @{}
 $teamFirstPickByGameSide = @{}
 foreach ($teamRow in $oeRows | Where-Object { $_.position -eq "team" }) {
   if ($teamRow.firstPick -in @("0", "1")) {
-    $teamFirstPickByGameSide["$($teamRow.gameid)|$($teamRow.side)"] = $teamRow.firstPick -eq "1"
+    $teamFirstPickByGameSide["$($teamRow.league)|$($teamRow.gameid)|$($teamRow.side)"] = $teamRow.firstPick -eq "1"
   }
 }
 foreach ($row in $playerRows) {
-  $key = "$($row.gameid)|$($row.side)|$($row.position)"
+  $key = "$($row.league)|$($row.gameid)|$($row.side)|$($row.position)"
   $playersBySidePosition[$key] = $row.champion
 }
 
 $playerData = foreach ($row in $playerRows) {
   $oppositeSide = if ($row.side -eq "Blue") { "Red" } else { "Blue" }
-  $opponentKey = "$($row.gameid)|$oppositeSide|$($row.position)"
-  $teamKey = "$($row.gameid)|$($row.side)"
+  $opponentKey = "$($row.league)|$($row.gameid)|$oppositeSide|$($row.position)"
+  $teamKey = "$($row.league)|$($row.gameid)|$($row.side)"
   $hasPickRole = $teamFirstPickByGameSide.ContainsKey($teamKey)
   [pscustomobject]@{
     id = $row.gameid
@@ -156,5 +160,5 @@ $playerOutput = [System.IO.Path]::GetFullPath($PlayerOutputPath)
 [System.IO.File]::WriteAllText($playerOutput, "window.LCKC2026_PLAYER_DATA = $playerJson;", (New-Object System.Text.UTF8Encoding($false)))
 
 $teams = @($matches | ForEach-Object { $_.blue; $_.red } | Sort-Object -Unique)
-Write-Output "Exported $(@($matches).Count) LCKC matches with $($teams.Count) teams to $output"
+Write-Output "Exported $(@($matches).Count) supported-league matches with $($teams.Count) teams to $output"
 Write-Output "Exported $(@($playerData).Count) player champion rows to $playerOutput"
