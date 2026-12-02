@@ -56,7 +56,9 @@ function sheetId(env) {
 
 async function signingKey(env) {
   if (cachedSigningKey) return cachedSigningKey;
-  const privateKey = String(env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY || "").replace(/\\n/g, "\n");
+  const privateKey = String(env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY || "")
+    .replace(/^"|"$/g, "")
+    .replace(/\\n/g, "\n");
   if (!privateKey) throw new Error("GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY is not configured.");
   const encoded = privateKey.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, "");
   const binary = atob(encoded);
@@ -136,7 +138,7 @@ async function readSheet(env) {
   let headers = (values[0] || []).map((value) => String(value || "").trim());
   if (!headers.length) {
     headers = [...REQUIRED_HEADERS];
-    await sheetsRequest(env, valuesUrl(`'${SHEET_NAME}'!A1:${columnName(headers.length)}1`), {
+    await sheetsRequest(env, `${valuesUrl(`'${SHEET_NAME}'!A1:${columnName(headers.length)}1`)}?valueInputOption=RAW`, {
       method: "PUT",
       body: JSON.stringify({ majorDimension: "ROWS", values: [headers] }),
     });
@@ -148,7 +150,7 @@ async function readSheet(env) {
     const missingExtras = EXTRA_HEADERS.filter((header) => !headers.includes(header));
     if (missingExtras.length) {
       headers = [...headers, ...missingExtras];
-      await sheetsRequest(env, valuesUrl(`'${SHEET_NAME}'!A1:${columnName(headers.length)}1`), {
+      await sheetsRequest(env, `${valuesUrl(`'${SHEET_NAME}'!A1:${columnName(headers.length)}1`)}?valueInputOption=RAW`, {
         method: "PUT",
         body: JSON.stringify({ majorDimension: "ROWS", values: [headers] }),
       });
