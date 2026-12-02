@@ -452,6 +452,37 @@ kbd { padding: 2px 4px; color: #a1a39b; background: var(--surface-subtle); borde
 .champion-rate-matchup-card span { overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .champion-rate-matchup-card b { grid-column: 2; font: 700 14px Manrope, "Noto Sans KR", sans-serif; text-align: left; }
 .champion-rate-matchup-empty { grid-column: 1 / -1; margin: 0; padding: 24px; color: var(--muted); border: 1px dashed var(--line); border-radius: 8px; font-size: 10px; text-align: center; }
+.player-matchup-players { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 14px; margin-bottom: 12px; padding: 14px; }
+.player-matchup-players label { display: grid; gap: 7px; color: var(--muted); font-size: 10px; }
+.player-matchup-players input { width: 100%; height: 38px; padding: 0 11px; color: var(--text); background: var(--surface-subtle); border: 1px solid var(--line); border-radius: 6px; }
+.player-matchup-versus { padding-bottom: 11px; color: var(--accent); font: 700 10px Manrope, sans-serif; }
+.player-matchup-champion-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: start; margin-bottom: 12px; }
+.player-matchup-champion-panel { min-width: 0; overflow: hidden; padding: 0; }
+.player-matchup-champion-panel h2 { min-height: 43px; display: flex; align-items: center; padding: 9px 11px; color: var(--text); border-bottom: 1px solid var(--line); font-size: 11px; }
+.player-matchup-champion-list { display: grid; gap: 1px; margin: 0; padding: 4px; list-style: none; }
+.player-matchup-champion-list li { min-width: 0; }
+.player-matchup-champion-button { width: 100%; min-width: 0; display: flex; align-items: center; gap: 7px; padding: 7px 5px; background: transparent; border: 0; border-radius: 5px; text-align: left; cursor: pointer; }
+.player-matchup-champion-button:hover { background: var(--surface-subtle); }
+.player-matchup-champion-button img { width: 27px; height: 27px; flex: 0 0 27px; border-radius: 5px; object-fit: cover; }
+.player-matchup-champion-name { overflow: hidden; min-width: 0; flex: 1; color: var(--text); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.player-matchup-champion-record { flex: 0 0 auto; color: var(--muted); font-size: 9px; white-space: nowrap; }
+.player-matchup-empty { grid-column: 1 / -1; margin: 0; padding: 13px 8px; color: var(--muted); font-size: 10px; text-align: center; }
+.player-matchup-data-notice { grid-column: 1 / -1; }
+.player-matchup-results { padding: 14px; }
+.player-matchup-results-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.player-matchup-results-heading h2 { margin-top: 5px; font-size: 14px; }
+.player-matchup-summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 1px; overflow: hidden; margin-bottom: 12px; background: var(--line); border: 1px solid var(--line); border-radius: 7px; }
+.player-matchup-stat { min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 10px; background: var(--surface); }
+.player-matchup-stat span { color: var(--muted); font-size: 9px; }
+.player-matchup-stat strong { overflow: hidden; color: var(--text); font: 700 13px Manrope, "Noto Sans KR", sans-serif; text-overflow: ellipsis; white-space: nowrap; }
+.player-matchup-table { width: 100%; min-width: 680px; border-collapse: collapse; font-size: 10px; }
+.player-matchup-table th, .player-matchup-table td { padding: 9px 8px; border-bottom: 1px solid rgba(255,255,255,.045); text-align: left; white-space: nowrap; }
+.player-matchup-table th { color: var(--muted); border-bottom-color: var(--line); font-size: 9px; font-weight: 600; }
+.player-matchup-table td { color: #c6c8c0; }
+.player-matchup-table-empty { color: var(--muted) !important; text-align: center !important; }
+.modal.player-matchup-modal { width: min(94vw, 1100px); max-height: 88vh; overflow-y: auto; }
+.player-matchup-modal h2 { margin: 4px 38px 16px 0; font-size: 18px; }
+.player-matchup-modal #player-matchup-modal-content { overflow-x: auto; }
 
 .modal-backdrop { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(5,6,5,.72); backdrop-filter: blur(5px); }
 .modal-backdrop[hidden] { display: none; }
@@ -559,6 +590,7 @@ kbd { padding: 2px 4px; color: #a1a39b; background: var(--surface-subtle); borde
   .analysis-primary-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .analysis-secondary-filters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .champion-rate-board { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .player-matchup-champion-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .champion-rate-matchup-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .champion-rate-filter-top { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .champion-rate-patch-trailing .champion-rate-other-patches { padding-right: 5px; padding-left: 5px; }
@@ -640,6 +672,12 @@ kbd { padding: 2px 4px; color: #a1a39b; background: var(--surface-subtle); borde
   .analysis-primary-filters { grid-template-columns: minmax(0, 1fr); }
   .analysis-secondary-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .champion-rate-board { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  .player-matchup-champion-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  .player-matchup-players { gap: 8px; padding: 9px; }
+  .player-matchup-results { padding: 10px; }
+  .player-matchup-results-heading { align-items: flex-start; flex-direction: column; }
+  .player-matchup-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .player-matchup-stat:last-child { grid-column: 1 / -1; }
   .champion-rate-filters { gap: 7px; padding: 9px; }
   .champion-rate-search-controls { grid-template-columns: minmax(0, 1fr) auto; gap: 7px; }
   .champion-rate-search-field { grid-column: 1 / -1; width: auto; }

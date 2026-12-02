@@ -42,6 +42,7 @@
           <button class="nav-link" data-view="draft-history">밴픽 기록</button>
           <button class="nav-link" data-view="stats">전략 분석</button>
           <button class="nav-link" data-view="champion-rates">챔피언 승률</button>
+          <button class="nav-link" data-view="player-matchups">선수 매치업</button>
           <button class="nav-link" id="admin-nav" data-view="admin" hidden>관리자</button>
         </nav>
         <div class="top-actions">
@@ -285,6 +286,42 @@
           <div class="champion-rate-board" id="champion-rate-board"></div>
         </section>
 
+        <section class="view" id="player-matchups-view">
+          <div class="page-heading">
+            <div><div class="eyebrow">PLAYER MATCHUPS</div><h1>선수 <span>매치업</span></h1><p class="page-subtitle">선수를 선택해 챔피언 기록과 서로 맞붙은 경기 결과를 확인하세요.</p></div>
+          </div>
+          <section class="panel player-matchup-players">
+            <label for="player-matchup-player-one">선수 1<input id="player-matchup-player-one" type="search" list="player-matchup-player-options" placeholder="선수 이름 입력" autocomplete="off" /></label>
+            <span class="player-matchup-versus">VS</span>
+            <label for="player-matchup-player-two">선수 2<input id="player-matchup-player-two" type="search" list="player-matchup-player-options" placeholder="선수 이름 입력" autocomplete="off" /></label>
+            <datalist id="player-matchup-player-options"></datalist>
+          </section>
+          <div class="player-matchup-champion-grid" id="player-matchup-champion-grid"></div>
+          <section class="panel player-matchup-results">
+            <div class="player-matchup-results-heading">
+              <div>
+                <div class="eyebrow">HEAD-TO-HEAD</div>
+                <h2 id="player-matchup-results-title">선수 매치업 기록</h2>
+              </div>
+              <div class="champion-rate-pick-filter">
+                <span>픽 역할</span>
+                <div class="champion-rate-pick-buttons" id="player-matchup-pick-filter" role="group" aria-label="선수 매치업 픽 역할">
+                  <button class="champion-rate-pick-button active" type="button" data-player-matchup-pick="ALL" aria-pressed="true">모두</button>
+                  <button class="champion-rate-pick-button" type="button" data-player-matchup-pick="FIRST" aria-pressed="false">선픽</button>
+                  <button class="champion-rate-pick-button" type="button" data-player-matchup-pick="SECOND" aria-pressed="false">후픽</button>
+                </div>
+              </div>
+            </div>
+            <div class="player-matchup-summary" id="player-matchup-summary"></div>
+            <div class="champion-rate-table-wrap">
+              <table class="player-matchup-table">
+                <thead><tr><th>날짜</th><th>선수 1</th><th>챔피언</th><th>선수 2</th><th>챔피언</th><th>승패</th></tr></thead>
+                <tbody id="player-matchup-rows"></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+
         <section class="view" id="admin-view">
           <div class="page-heading">
             <div><div class="eyebrow">ACCESS MANAGEMENT</div><h1>허용 계정 <span>관리</span></h1><p class="page-subtitle">등록된 Google 이메일만 이 작업 공간에 로그인할 수 있습니다.</p></div>
@@ -311,6 +348,15 @@
         <div class="eyebrow">OE MATCHUP DETAILS</div>
         <h2 id="champion-rate-modal-title">챔피언 상세</h2>
         <div id="champion-rate-modal-content"></div>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="player-matchup-modal" hidden>
+      <section class="modal panel player-matchup-modal" role="dialog" aria-modal="true" aria-labelledby="player-matchup-modal-title">
+        <button class="modal-close" id="player-matchup-modal-close" aria-label="닫기">×</button>
+        <div class="eyebrow">PLAYER MATCHUP DETAILS</div>
+        <h2 id="player-matchup-modal-title">선수 매치업</h2>
+        <div id="player-matchup-modal-content"></div>
       </section>
     </div>
 

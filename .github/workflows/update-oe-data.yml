@@ -1,0 +1,42 @@
+name: Daily OE Data Update
+
+on:
+  schedule:
+    # 매일 한국 시간(KST) 오후 10:00 (UTC 13:00) 자동 실행
+    - cron: '0 13 * * *'
+  # GitHub 웹페이지에서 수동으로 즉시 실행할 수 있는 버튼 추가
+  workflow_dispatch:
+
+jobs:
+  update-data:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download latest OE CSV
+        run: |
+          mkdir -p temp_oe
+          curl -fL "${{ secrets.OE_CSV_URL }}" -o temp_oe/latest_oe.csv
+
+      - name: Run PowerShell import script
+        shell: pwsh
+        run: |
+          ./scripts/import-lckc-csv.ps1 -CsvPath "temp_oe/latest_oe.csv"
+
+      - name: Clean up temporary CSV
+        run: |
+          rm -rf temp_oe
+
+      - name: Commit and push updated data
+        run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add data/lckc-2026.js data/oe-2026-champions.js
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: auto-update OE player matchup data"
+            git push
+          else
+            echo "변경된 데이터가 없습니다."
+          fi

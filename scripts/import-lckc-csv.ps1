@@ -99,6 +99,9 @@ $playerRows = @($oeRows | Where-Object {
 if (-not $playerRows.Count) {
   throw "The CSV does not contain 2026 player champion rows for the supported leagues."
 }
+if (@($playerRows | Where-Object { [string]::IsNullOrWhiteSpace($_.playername) }).Count) {
+  throw "The CSV does not contain playername values for every player champion row."
+}
 
 $playersBySidePosition = @{}
 $teamFirstPickByGameSide = @{}
@@ -124,6 +127,7 @@ $playerData = foreach ($row in $playerRows) {
     patch = $row.patch
     game = [int]$row.game
     team = $row.teamname
+    player = $row.playername
     side = $row.side.ToUpperInvariant()
     position = $row.position
     champion = $row.champion
