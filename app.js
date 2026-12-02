@@ -90,6 +90,12 @@ let championRateOtherPatchesOpen = false;
 let championRatePickFilter = "ALL";
 let championRateMatchupPickFilter = "ALL";
 let playerMatchupPickFilter = "ALL";
+const playerMatchupExpanded = {
+  playerOne: false,
+  playerTwo: false,
+  playerOneVsTwo: false,
+  playerTwoVsOne: false,
+};
 let toastTimer = 0;
 let googleScriptLoad = null;
 let centerPopupReturnFocus = null;
@@ -2242,6 +2248,28 @@ function championDisplayName(id) {
   return championById(id)?.name || id;
 }
 
+function createPlayerMatchupChampionImage(id) {
+  const champion = championById(id);
+  if (!champion || !championVersion) return null;
+  const image = document.createElement("img");
+  image.src = `https://ddragon.leagueoflegends.com/cdn/${championVersion}/img/champion/${champion.image.full}`;
+  image.alt = "";
+  image.loading = "lazy";
+  image.addEventListener("error", () => { image.hidden = true; });
+  return image;
+}
+
+function populatePlayerMatchupChampionFilter(select, matchups, side, label, selectedValue) {
+  const championIds = [...new Set(matchups.map(({ playerOne, playerTwo }) => (
+    side === "ONE" ? playerOne.champion : playerTwo.champion
+  )))].sort((a, b) => championDisplayName(a).localeCompare(championDisplayName(b), "ko"));
+  select.replaceChildren(
+    new Option(`${label} 전체`, "ALL"),
+    ...championIds.map((id) => new Option(championDisplayName(id), id)),
+  );
+  select.value = championIds.includes(selectedValue) ? selectedValue : "ALL";
+}
+
 function playerMatchupPickRole(row) {
   return row.pickRole === "FIRST" || row.pickRole === "SECOND" ? row.pickRole : "";
 }
@@ -2256,11 +2284,24 @@ function createPlayerMatchupEmpty(message) {
 function createPlayerMatchupTableMessage(message) {
   const row = document.createElement("tr");
   const cell = document.createElement("td");
-  cell.colSpan = 6;
+  cell.colSpan = 8;
   cell.className = "player-matchup-table-empty";
   cell.textContent = message;
   row.appendChild(cell);
   return row;
+}
+
+function createPlayerMatchupChampionCell(championId) {
+  const cell = document.createElement("td");
+  const content = document.createElement("span");
+  content.className = "player-matchup-champion-cell";
+  const image = createPlayerMatchupChampionImage(championId);
+  if (image) content.appendChild(image);
+  const name = document.createElement("span");
+  name.textContent = championDisplayName(championId);
+  content.appendChild(name);
+  cell.appendChild(content);
+  return cell;
 }
 
 function renderPlayerMatchups() {
@@ -2282,11 +2323,17 @@ function renderPlayerMatchups() {
   const summary = $("player-matchup-summary");
   const tableBody = $("player-matchup-rows");
   const title = $("player-matchup-results-title");
+  const playerOneChampionFilter = $("player-matchup-champion-one-filter");
+  const playerTwoChampionFilter = $("player-matchup-champion-two-filter");
+  const selectedOneChampion = playerOneChampionFilter.value || "ALL";
+  const selectedTwoChampion = playerTwoChampionFilter.value || "ALL";
   championGrid.replaceChildren();
   summary.replaceChildren();
   tableBody.replaceChildren();
 
   if (!playerNames.length) {
+    populatePlayerMatchupChampionFilter(playerOneChampionFilter, [], "ONE", "선수 1 챔피언", "ALL");
+    populatePlayerMatchupChampionFilter(playerTwoChampionFilter, [], "TWO", "선수 2 챔피언", "ALL");
     const empty = document.createElement("section");
     empty.className = "panel player-matchup-data-notice";
     empty.appendChild(createPlayerMatchupEmpty("선수 이름 데이터가 없습니다. scripts/import-lckc-csv.ps1로 선수 이름이 포함된 OE 데이터를 다시 생성해 주세요."));
@@ -2308,17 +2355,26 @@ function renderPlayerMatchups() {
   const playerTwoRows = playerTwo
     ? sourceRows.filter((row) => playerNameKey(playerNameForRow(row)) === playerNameKey(playerTwo))
     : [];
-  const matchups = [];
+  const allMatchups = [];
   if (playerOne && playerTwo && playerNameKey(playerOne) !== playerNameKey(playerTwo)) {
     playerOneRows.forEach((rowOne) => {
       const opponent = (rowsByMatchPosition.get(`${rowOne.id}|${String(rowOne.position).toLowerCase()}`) || [])
         .find((row) => playerNameKey(playerNameForRow(row)) === playerNameKey(playerTwo) && row.side !== rowOne.side);
-      if (!opponent || (playerMatchupPickFilter !== "ALL" && playerMatchupPickRole(rowOne) !== playerMatchupPickFilter)) return;
-      matchups.push({ playerOne: rowOne, playerTwo: opponent });
+      if (!opponent) return;
+      allMatchups.push({ playerOne: rowOne, playerTwo: opponent });
     });
-    matchups.sort((a, b) => String(b.playerOne.date || "").localeCompare(String(a.playerOne.date || ""))
+    allMatchups.sort((a, b) => String(b.playerOne.date || "").localeCompare(String(a.playerOne.date || ""))
       || String(b.playerOne.id).localeCompare(String(a.playerOne.id)));
   }
+  const matchups = playerMatchupPickFilter === "ALL"
+    ? allMatchups
+    : allMatchups.filter(({ playerOne: row }) => playerMatchupPickRole(row) === playerMatchupPickFilter);
+  populatePlayerMatchupChampionFilter(playerOneChampionFilter, allMatchups, "ONE", "선수 1 챔피언", selectedOneChampion);
+  populatePlayerMatchupChampionFilter(playerTwoChampionFilter, allMatchups, "TWO", "선수 2 챔피언", selectedTwoChampion);
+  const filteredMatchups = matchups.filter(({ playerOne: rowOne, playerTwo: rowTwo }) => (
+    (playerOneChampionFilter.value === "ALL" || rowOne.champion === playerOneChampionFilter.value)
+    && (playerTwoChampionFilter.value === "ALL" || rowTwo.champion === playerTwoChampionFilter.value)
+  ));
 
   const aggregateChampions = (rows, key) => {
     const stats = new Map();
@@ -2330,11 +2386,11 @@ function renderPlayerMatchups() {
       championStats.games += 1;
       championStats.wins += row.won ? 1 : 0;
     });
-    return [...stats.values()].sort((a, b) => b.games - a.games || a.champion.localeCompare(b.champion, "en")).slice(0, 5);
+    return [...stats.values()].sort((a, b) => b.games - a.games || a.champion.localeCompare(b.champion, "en"));
   };
   const headToHeadOneRows = matchups.map(({ playerOne: row }) => row);
   const headToHeadTwoRows = matchups.map(({ playerTwo: row }) => row);
-  const appendChampionPanel = (panelTitle, stats, side, enabled) => {
+  const appendChampionPanel = (panelTitle, stats, side, enabled, panelKey) => {
     const panel = document.createElement("section");
     panel.className = "panel player-matchup-champion-panel";
     const heading = document.createElement("h2");
@@ -2342,31 +2398,38 @@ function renderPlayerMatchups() {
     const list = document.createElement("ol");
     list.className = "player-matchup-champion-list";
     if (enabled && stats.length) {
-      stats.forEach((item) => {
+      const visibleStats = playerMatchupExpanded[panelKey] ? stats : stats.slice(0, 5);
+      visibleStats.forEach((item) => {
         const row = document.createElement("li");
-        const champion = championById(item.champion);
         const button = document.createElement("button");
         button.type = "button";
         button.className = "player-matchup-champion-button";
-        if (champion && championVersion) {
-          const image = document.createElement("img");
-          image.src = `https://ddragon.leagueoflegends.com/cdn/${championVersion}/img/champion/${champion.image.full}`;
-          image.alt = "";
-          image.loading = "lazy";
-          image.addEventListener("error", () => { image.hidden = true; });
-          button.appendChild(image);
-        }
+        const image = createPlayerMatchupChampionImage(item.champion);
+        if (image) button.appendChild(image);
         const name = document.createElement("span");
         name.className = "player-matchup-champion-name";
         name.textContent = championDisplayName(item.champion);
         const record = document.createElement("span");
         record.className = "player-matchup-champion-record";
-        record.textContent = `${item.games}판 · ${item.games ? (item.wins / item.games * 100).toFixed(1) : "0.0"}%`;
+        record.textContent = `${item.games}판 - ${item.games ? (item.wins / item.games * 100).toFixed(1) : "0.0"}%`;
         button.append(name, record);
         button.addEventListener("click", () => openPlayerMatchupDetails(item.champion, side, playerOne, playerTwo, matchups));
         row.appendChild(button);
         list.appendChild(row);
       });
+      if (stats.length > 5) {
+        const moreRow = document.createElement("li");
+        const moreButton = document.createElement("button");
+        moreButton.type = "button";
+        moreButton.className = "player-matchup-more";
+        moreButton.textContent = playerMatchupExpanded[panelKey] ? "접기" : `더보기 (${stats.length - 5})`;
+        moreButton.addEventListener("click", () => {
+          playerMatchupExpanded[panelKey] = !playerMatchupExpanded[panelKey];
+          renderPlayerMatchups();
+        });
+        moreRow.appendChild(moreButton);
+        list.appendChild(moreRow);
+      }
     } else {
       list.appendChild(createPlayerMatchupEmpty(enabled ? "기록이 없습니다." : "선수를 선택해 주세요."));
     }
@@ -2379,24 +2442,28 @@ function renderPlayerMatchups() {
     aggregateChampions(playerOneRows, "champion"),
     "ONE",
     Boolean(playerOne),
+    "playerOne",
   );
   appendChampionPanel(
     playerTwo ? `${playerTwo} 챔피언` : "선수 2 챔피언",
     aggregateChampions(playerTwoRows, "champion"),
     "TWO",
     Boolean(playerTwo),
+    "playerTwo",
   );
   appendChampionPanel(
-    playerTwo ? `${playerTwo} · ${playerOne || "선수 1"} 상대 챔피언` : "선수 2의 상대 챔피언",
-    aggregateChampions(headToHeadTwoRows, "champion"),
-    "TWO",
-    Boolean(playerOne && playerTwo),
-  );
-  appendChampionPanel(
-    playerOne ? `${playerOne} · ${playerTwo || "선수 2"} 상대 챔피언` : "선수 1의 상대 챔피언",
+    playerOne && playerTwo ? `${playerOne} 챔피언 vs ${playerTwo}` : "선수 1 챔피언 vs 선수 2",
     aggregateChampions(headToHeadOneRows, "champion"),
     "ONE",
     Boolean(playerOne && playerTwo),
+    "playerOneVsTwo",
+  );
+  appendChampionPanel(
+    playerOne && playerTwo ? `${playerTwo} 챔피언 vs ${playerOne}` : "선수 2 챔피언 vs 선수 1",
+    aggregateChampions(headToHeadTwoRows, "champion"),
+    "TWO",
+    Boolean(playerOne && playerTwo),
+    "playerTwoVsOne",
   );
 
   document.querySelectorAll("[data-player-matchup-pick]").forEach((button) => {
@@ -2414,16 +2481,16 @@ function renderPlayerMatchups() {
     return;
   }
 
-  const wins = matchups.filter(({ playerOne: row }) => row.won).length;
-  const losses = matchups.length - wins;
-  const averageGoldDiff = matchups.length
-    ? matchups.reduce((total, { playerOne: row }) => total + (Number(row.gd15) || 0), 0) / matchups.length
+  const wins = filteredMatchups.filter(({ playerOne: row }) => row.won).length;
+  const losses = filteredMatchups.length - wins;
+  const averageGoldDiff = filteredMatchups.length
+    ? filteredMatchups.reduce((total, { playerOne: row }) => total + (Number(row.gd15) || 0), 0) / filteredMatchups.length
     : null;
   [
-    ["횟수", `${matchups.length}회`],
+    ["횟수", `${filteredMatchups.length}회`],
     ["승수", `${wins}승`],
     ["패수", `${losses}패`],
-    ["승률", matchups.length ? `${(wins / matchups.length * 100).toFixed(1)}%` : "—"],
+    ["승률", filteredMatchups.length ? `${(wins / filteredMatchups.length * 100).toFixed(1)}%` : "—"],
     ["평균 GD@15", averageGoldDiff === null ? "—" : `${averageGoldDiff > 0 ? "+" : ""}${averageGoldDiff.toFixed(0)}`],
   ].forEach(([label, value]) => {
     const item = document.createElement("div");
@@ -2435,26 +2502,44 @@ function renderPlayerMatchups() {
     item.append(caption, result);
     summary.appendChild(item);
   });
-  if (!matchups.length) {
-    tableBody.appendChild(createPlayerMatchupTableMessage("선택한 선수 간 맞대결 기록이 없습니다."));
+  if (!filteredMatchups.length) {
+    tableBody.appendChild(createPlayerMatchupTableMessage(matchups.length
+      ? "선택한 챔피언 조건에 맞는 맞대결 기록이 없습니다."
+      : "선택한 선수 간 맞대결 기록이 없습니다."));
     return;
   }
-  matchups.forEach(({ playerOne: rowOne, playerTwo: rowTwo }) => {
+  filteredMatchups.forEach(({ playerOne: rowOne, playerTwo: rowTwo }) => {
     const row = document.createElement("tr");
     const result = rowOne.won ? "승" : "패";
-    [
-      rowOne.date || "날짜 없음",
-      playerOne,
-      championDisplayName(rowOne.champion),
-      playerTwo,
-      championDisplayName(rowTwo.champion),
-      result,
-    ].forEach((value, index) => {
-      const cell = document.createElement("td");
-      cell.textContent = value;
-      if (index === 5) cell.className = result === "승" ? "champion-rate-win" : "champion-rate-loss";
-      row.appendChild(cell);
-    });
+    const role = playerMatchupPickRole(rowOne);
+    const goldDiff = rowOne.gd15 === null || rowOne.gd15 === undefined || rowOne.gd15 === ""
+      ? null
+      : Number(rowOne.gd15);
+    const date = document.createElement("td");
+    date.textContent = rowOne.date || "날짜 없음";
+    const playerOneCell = document.createElement("td");
+    playerOneCell.textContent = playerOne;
+    const playerTwoCell = document.createElement("td");
+    playerTwoCell.textContent = playerTwo;
+    const roleCell = document.createElement("td");
+    roleCell.textContent = role === "FIRST" ? "선픽" : role === "SECOND" ? "후픽" : "—";
+    const goldDiffCell = document.createElement("td");
+    goldDiffCell.textContent = goldDiff !== null && Number.isFinite(goldDiff)
+      ? `${goldDiff > 0 ? "+" : ""}${goldDiff.toFixed(0)}`
+      : "—";
+    const resultCell = document.createElement("td");
+    resultCell.textContent = result;
+    resultCell.className = result === "승" ? "champion-rate-win" : "champion-rate-loss";
+    row.append(
+      date,
+      playerOneCell,
+      createPlayerMatchupChampionCell(rowOne.champion),
+      playerTwoCell,
+      createPlayerMatchupChampionCell(rowTwo.champion),
+      roleCell,
+      goldDiffCell,
+      resultCell,
+    );
     tableBody.appendChild(row);
   });
 }
@@ -3763,6 +3848,9 @@ function initForm() {
   $("champion-rate-game-filter").addEventListener("change", renderChampionRates);
   ["player-matchup-player-one", "player-matchup-player-two"].forEach((id) => {
     $(id).addEventListener("input", renderPlayerMatchups);
+  });
+  ["player-matchup-champion-one-filter", "player-matchup-champion-two-filter"].forEach((id) => {
+    $(id).addEventListener("change", renderPlayerMatchups);
   });
   $("player-matchup-pick-filter").addEventListener("click", (event) => {
     const button = event.target.closest("[data-player-matchup-pick]");
