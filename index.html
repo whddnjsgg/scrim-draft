@@ -261,6 +261,11 @@
                 <span>리그</span>
                 <div class="champion-rate-league-buttons" id="champion-rate-leagues" role="group" aria-label="챔피언 승률 리그 선택"></div>
               </div>
+              <div class="champion-rate-analysis-toggles" id="champion-rate-analysis-toggles" role="group" aria-label="챔피언 분석 항목">
+                <button type="button" class="champion-rate-analysis-toggle active" data-champion-rate-mode="MATCHUP" aria-pressed="true">매치업</button>
+                <button type="button" class="champion-rate-analysis-toggle" data-champion-rate-mode="INDIRECT" aria-pressed="false">간접 매치업</button>
+                <button type="button" class="champion-rate-analysis-toggle" data-champion-rate-mode="SYNERGY" aria-pressed="false">아군 시너지</button>
+              </div>
               <div class="champion-rate-patches">
                 <span class="champion-rate-filter-label">패치</span>
                 <div class="champion-rate-patch-list" id="champion-rate-patch-list" role="group" aria-label="패치 필터">
@@ -269,7 +274,16 @@
                 <div class="champion-rate-patch-list champion-rate-other-patch-list" id="champion-rate-other-patch-list" role="group" aria-label="그 외 패치" hidden></div>
               </div>
               <div class="champion-rate-search-controls">
-                <label class="champion-rate-search-field">챔피언 검색<input id="champion-rate-search" type="search" placeholder="한국어, 영어 또는 초성 검색 (예: ㄹㅅ, 신짜)" autocomplete="off" /></label>
+                <div class="champion-rate-search-position-row">
+                  <label class="champion-rate-search-field">챔피언 검색<input id="champion-rate-search" type="search" placeholder="한국어, 영어 또는 초성 검색 (예: ㄹㅅ, 신짜)" autocomplete="off" /></label>
+                  <div class="champion-rate-position-buttons" id="champion-rate-position-buttons" role="group" aria-label="검색한 챔피언 포지션 선택">
+                    <button type="button" data-champion-rate-position="TOP" aria-pressed="false" disabled>탑</button>
+                    <button type="button" data-champion-rate-position="JUNGLE" aria-pressed="false" disabled>정글</button>
+                    <button type="button" data-champion-rate-position="MID" aria-pressed="false" disabled>미드</button>
+                    <button type="button" data-champion-rate-position="ADC" aria-pressed="false" disabled>원딜</button>
+                    <button type="button" data-champion-rate-position="SUPPORT" aria-pressed="false" disabled>서폿</button>
+                  </div>
+                </div>
                 <label class="champion-rate-game-filter">세트<select id="champion-rate-game-filter"><option value="ALL">모든 세트</option><option value="1">1세트만</option></select></label>
                 <div class="champion-rate-pick-filter">
                   <span>픽 역할</span>
@@ -283,15 +297,27 @@
               </div>
             </div>
           </div>
+          <div class="champion-rate-analysis" id="champion-rate-analysis" hidden></div>
           <div class="champion-rate-board" id="champion-rate-board"></div>
         </section>
 
         <section class="view" id="player-matchups-view">
           <section class="panel player-matchup-players">
-            <label for="player-matchup-player-one">선수 1<input id="player-matchup-player-one" type="search" list="player-matchup-player-options" placeholder="선수 이름 입력" autocomplete="off" /></label>
+            <div class="player-matchup-player-field">
+              <label for="player-matchup-player-one">선수 1</label>
+              <span class="player-matchup-input-wrap">
+                <input id="player-matchup-player-one" type="search" placeholder="선수 이름 입력" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="player-matchup-player-one-options" />
+                <div class="player-matchup-suggestions" id="player-matchup-player-one-options" role="group" aria-label="선수 1 검색 결과" hidden></div>
+              </span>
+            </div>
             <span class="player-matchup-versus">VS</span>
-            <label for="player-matchup-player-two">선수 2<input id="player-matchup-player-two" type="search" list="player-matchup-player-options" placeholder="선수 이름 입력" autocomplete="off" /></label>
-            <datalist id="player-matchup-player-options"></datalist>
+            <div class="player-matchup-player-field">
+              <label for="player-matchup-player-two">선수 2</label>
+              <span class="player-matchup-input-wrap">
+                <input id="player-matchup-player-two" type="search" placeholder="선수 이름 입력" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="player-matchup-player-two-options" />
+                <div class="player-matchup-suggestions" id="player-matchup-player-two-options" role="group" aria-label="선수 2 검색 결과" hidden></div>
+              </span>
+            </div>
           </section>
           <div class="player-matchup-champion-grid" id="player-matchup-champion-grid"></div>
           <section class="panel player-matchup-results">
@@ -301,8 +327,6 @@
                 <h2 id="player-matchup-results-title">선수 매치업 기록</h2>
               </div>
               <div class="player-matchup-results-filters">
-                <label>선수 1 챔피언<select id="player-matchup-champion-one-filter"><option value="ALL">전체</option></select></label>
-                <label>선수 2 챔피언<select id="player-matchup-champion-two-filter"><option value="ALL">전체</option></select></label>
                 <div class="champion-rate-pick-filter">
                   <span>픽 역할</span>
                   <div class="champion-rate-pick-buttons" id="player-matchup-pick-filter" role="group" aria-label="선수 매치업 픽 역할">
@@ -316,7 +340,13 @@
             <div class="player-matchup-summary" id="player-matchup-summary"></div>
             <div class="champion-rate-table-wrap">
               <table class="player-matchup-table">
-                <thead><tr><th>날짜</th><th>선수 1</th><th>챔피언</th><th>선수 2</th><th>챔피언</th><th>선후픽</th><th>GD@15</th><th>승패</th></tr></thead>
+                <thead><tr>
+                  <th>날짜</th><th>선수 1</th>
+                  <th><div class="player-matchup-table-filter"><span>챔피언</span><select id="player-matchup-champion-one-filter" aria-label="선수 1 챔피언 필터"><option value="ALL">전체</option></select></div></th>
+                  <th>선수 2</th>
+                  <th><div class="player-matchup-table-filter"><span>챔피언</span><select id="player-matchup-champion-two-filter" aria-label="선수 2 챔피언 필터"><option value="ALL">전체</option></select></div></th>
+                  <th>선후픽</th><th>GD@15</th><th>승패</th>
+                </tr></thead>
                 <tbody id="player-matchup-rows"></tbody>
               </table>
             </div>
