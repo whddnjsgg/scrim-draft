@@ -37,16 +37,16 @@
           <span class="brand-context">DRAFT ROOM</span>
         </a>
         <nav class="main-nav" aria-label="주 메뉴">
-          <button class="nav-link active" data-view="draft">밴픽 보드</button>
-          <button class="nav-link" data-view="history">스크림 기록</button>
+          <button class="nav-link active" data-view="history">스크림 기록</button>
+          <button class="nav-link" data-view="draft">밴픽 보드</button>
           <button class="nav-link" data-view="draft-history">밴픽 기록</button>
-          <button class="nav-link" data-view="stats">전략 분석</button>
           <button class="nav-link" data-view="champion-rates">챔피언 승률</button>
           <button class="nav-link" data-view="player-matchups">선수 매치업</button>
+          <button class="nav-link" data-view="stats">전략 분석</button>
           <button class="nav-link" id="admin-nav" data-view="admin" hidden>관리자</button>
           <div class="league-mode-switch" role="group" aria-label="전역 리그 선택">
-            <button type="button" class="league-mode-button" data-league-mode="LCK" aria-pressed="false">LCK</button>
-            <button type="button" class="league-mode-button active" data-league-mode="LCK CL" aria-pressed="true">LCK CL</button>
+            <button type="button" class="league-mode-button active" data-league-mode="LCK" aria-pressed="true">LCK</button>
+            <button type="button" class="league-mode-button" data-league-mode="LCK CL" aria-pressed="false">LCK CL</button>
           </div>
         </nav>
         <div class="top-actions">
@@ -68,7 +68,7 @@
       </header>
 
       <main>
-        <section class="view active" id="draft-view">
+        <section class="view" id="draft-view">
           <div class="page-heading">
             <div class="heading-actions">
               <span class="draft-saved" id="saved-indicator"><span class="save-check">✓</span> 자동 저장됨</span>
@@ -204,7 +204,7 @@
 
         </section>
 
-        <section class="view" id="history-view">
+        <section class="view active" id="history-view">
           <div class="history-summary" id="history-summary"></div>
           <section class="panel history-panel">
             <div class="section-title">

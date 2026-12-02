@@ -23,7 +23,7 @@ PowerShell에서 프로젝트 폴더로 이동해 아래 명령을 실행한 뒤
 - Data Dragon 전체 챔피언 목록과 가나다순·초성 검색, 브라우저에 남는 개인 밴픽 초안, 공용 시트에 저장되는 스크림 1~3세트·4~6세트 단위 기록과 날짜·패치·세트별 결과, 세트별 기록 삭제·되돌리기, 날짜별 반응형 밴픽 아카이브(모두 보기·스크림 및 현재 리그의 팀별 필터), 전체 및 최근 7일 매치·세트 승패·승률 요약, 필터형 승률·픽/밴 분석, JSON 내보내기
 - 전역 LCK/LCK CL 선택은 밴픽 보드와 스크림·밴픽 기록에 적용됩니다. 전략 분석과 챔피언 승률은 LCK, LCK 스크림, LCK CL, LCK CL 스크림, LPL, 국제대회를 통합해서 선택할 수 있고, 선수 매치업은 LCK와 LCK CL 공식 경기 및 선택 시 양군의 스크림을 함께 조회합니다. 전략 분석과 챔피언 승률의 `1세트만` 필터는 3세트 묶음의 첫 세트인 1·4·7세트 등을 포함합니다.
 - Oracle's Elixir 선수 행과 픽별 선수 정보가 저장된 공용 스크림 기록을 사용한 포지션별 챔피언 승률·픽 수·선픽/후픽 승률·동일 포지션 맞대결 분석. `선수 매치업`의 스크림 포함/미포함 선택으로 OE 공식 경기와 스크림을 합산하거나 분리할 수 있습니다. 각 챔피언 목록은 상위 5개부터 표시하고 더보기로 전체를 펼칠 수 있습니다. 맞대결 표는 양 선수의 챔피언 필터·선후픽·경기별 GD@15·필터 적용 평균 GD@15를 제공하고 챔피언 이미지를 표시합니다. 챔피언을 누르면 해당 챔피언의 경기 목록이 열립니다. 밴픽 보드에서 포지션별 선수 로스터를 수정할 수 있으며, 승/패와 필수 밴픽 정보가 준비되면 기록이 공용 시트에 자동 저장됩니다. 스크림 기록에는 OE에서 제공하지 않는 GD@15 값이 표시되지 않습니다.
-- Google OAuth 로그인과 관리자 관리형 허용 이메일 목록 (Cloudflare Pages Functions). `whddnjsgg@gmail.com`은 고정 관리자이며 관리자 탭에서 다른 Google 이메일을 허용하거나 해제합니다.
+- Google OAuth 로그인과 관리자 관리형 허용 이메일 목록 (Cloudflare Pages Functions). `whddnjsgg@gmail.com`은 고정 관리자이며 관리자 탭에서 다른 Google 이메일을 허용/해제하고 계정별 기본 진입 모드를 LCK 또는 LCK CL로 지정합니다. 새로 접속하거나 새로고침하면 LCK CL 기본 진입이 지정된 계정은 LCK CL 스크림 기록으로, 그 외 계정은 LCK 스크림 기록으로 진입합니다.
 - 결과와 필수 정보가 준비된 세트의 자동 저장 및 Google Sheets 동기화. 가져온 Grid의 자동 저장 세트도 연결된 시트에 반영
 
 챔피언 이미지와 전체 챔피언 데이터는 Riot Data Dragon CDN, 포지션 마크는 제공된 Namu Wiki SVG URL에서 불러오므로 이용할 때 인터넷 연결이 필요합니다. **전체** 탭에는 현재 Data Dragon 한국어 챔피언 데이터 전체를 표시하고, 포지션 탭에는 밴픽 보드의 **리스트 편집** 메뉴에서 관리하는 추천 챔피언을 표시합니다. 시작 추천 목록을 바꾸려면 `app.js`의 `POOL`도 편집할 수 있습니다.
@@ -44,7 +44,7 @@ Oracle's Elixir 가져오기 스크립트는 LCK·LCK CL·LPL·국제대회 밴�
    - `GOOGLE_OAUTH_CLIENT_ID` — Google OAuth Web Client ID
    - `GOOGLE_OAUTH_CLIENT_SECRET` — OAuth client secret (**Secret**으로 저장)
    - `SESSION_SECRET` — 32바이트 이상의 무작위 문자열 (**Secret**으로 저장). PowerShell에서 `-join ((1..48 | ForEach-Object { '{0:x2}' -f (Get-Random -Maximum 256) }) -join '')`처럼 생성할 수 있습니다.
-5. Cloudflare Pages **Settings → Bindings**에서 KV namespace를 만들고 변수 이름 `AUTH_USERS`로 바인딩합니다. 허용 이메일 목록은 KV의 `allowed-users` 키에 관리됩니다.
+5. Cloudflare Pages **Settings → Bindings**에서 KV namespace를 만들고 변수 이름 `AUTH_USERS`로 바인딩합니다. 허용 이메일 목록은 KV의 `allowed-users` 키에, LCK CL 기본 진입 계정은 `lck-cl-users` 키에 관리됩니다.
 6. `/api/auth/me`가 로그인 계정을 표시하는지 확인합니다. `whddnjsgg@gmail.com`으로 로그인하면 관리자 탭에서 다른 Google 이메일을 등록할 수 있습니다. 앱 화면과 정적 리소스는 유효한 세션을 가진 허용 사용자에게만 제공되며, 세션은 `HttpOnly`, `Secure`, `SameSite=Lax` 쿠키에 8시간 동안 유지됩니다.
 
 `GOOGLE_OAUTH_CLIENT_SECRET` 또는 `SESSION_SECRET`을 브라우저 JavaScript, GitHub 저장소, Pages 일반 변수에 넣지 마세요. Cloudflare의 **Secret** 항목에 저장합니다.

@@ -27,14 +27,14 @@ const now = new Date();
 const DEFAULT_STATE = {
   date: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`,
   patchVersion: "",
-  ourTeam: "KRX CL",
+  ourTeam: "KRX",
   opponentTeam: "",
   matchOpponentTeams: {},
   blueTeam: "미정",
   firstPick: "미정",
   matchType: "스크림",
   league: "",
-  leagueMode: "LCK CL",
+  leagueMode: "LCK",
   result: "미정",
   gameNumber: 1,
   seriesId: "",
@@ -1102,6 +1102,9 @@ async function loadAdminUsers() {
     const response = await fetch("/api/admin/users", { credentials: "same-origin", headers: { Accept: "application/json" } });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || `계정 목록 조회 실패 (HTTP ${response.status})`);
+    if (!Array.isArray(result.emails) || !Array.isArray(result.lckClEmails)) {
+      throw new Error("계정 목록 응답에 LCK CL 기본 진입 권한이 없습니다.");
+    }
     if (!authenticatedUser?.isAdmin) return;
     const list = $("admin-user-list");
     list.replaceChildren();
@@ -1109,20 +1112,32 @@ async function loadAdminUsers() {
       const item = document.createElement("li");
       const address = document.createElement("span");
       address.textContent = email;
-      item.appendChild(address);
+      const actions = document.createElement("div");
+      actions.className = "admin-user-actions";
+      const hasLckClDefault = result.lckClEmails.includes(email.toLowerCase());
+      const lckClButton = document.createElement("button");
+      lckClButton.type = "button";
+      lckClButton.className = `button button-outline button-small admin-lck-cl-button${hasLckClDefault ? " is-enabled" : ""}`;
+      lckClButton.textContent = "LCK CL";
+      lckClButton.setAttribute("aria-pressed", String(hasLckClDefault));
+      lckClButton.setAttribute("aria-label", `${email} 계정의 LCK CL 기본 진입 ${hasLckClDefault ? "해제" : "허용"}`);
+      lckClButton.title = hasLckClDefault ? "클릭하여 LCK CL 기본 진입을 해제합니다." : "클릭하여 LCK CL 기본 진입을 허용합니다.";
+      lckClButton.addEventListener("click", () => updateLckClDefault(email, !hasLckClDefault));
+      actions.appendChild(lckClButton);
       if (email !== result.admin) {
         const remove = document.createElement("button");
         remove.type = "button";
         remove.className = "button button-outline button-small";
         remove.textContent = "접근 해제";
         remove.addEventListener("click", () => updateAllowedUser(email, "DELETE"));
-        item.appendChild(remove);
+        actions.appendChild(remove);
       } else {
         const role = document.createElement("span");
         role.className = "admin-role";
         role.textContent = "기본 관리자";
-        item.appendChild(role);
+        actions.appendChild(role);
       }
+      item.append(address, actions);
       list.appendChild(item);
     });
     status.textContent = `${result.emails.length}개 Google 계정에 접근 권한이 있습니다.`;
@@ -1148,6 +1163,24 @@ async function updateAllowedUser(email, method) {
   } catch (error) {
     console.error("Could not update the allowed user list.", error);
     showToast(error.message || "Google 계정 권한을 변경하지 못했습니다.", "error", 5500);
+  }
+}
+
+async function updateLckClDefault(email, enabled) {
+  try {
+    const response = await fetch("/api/admin/users", {
+      method: "PATCH",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ email, lckClEnabled: enabled }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || `기본 진입 모드 변경 실패 (HTTP ${response.status})`);
+    await loadAdminUsers();
+    showToast(`${email} 계정의 기본 진입 모드를 ${enabled ? "LCK CL" : "LCK"}로 설정했습니다.`);
+  } catch (error) {
+    console.error("Could not update the user's default league mode.", error);
+    showToast(error.message || "기본 진입 모드를 변경하지 못했습니다.", "error", 5500);
   }
 }
 
@@ -1835,7 +1868,11 @@ async function loadAuthSession() {
     }
     if (!response.ok) throw new Error(`로그인 상태 확인 실패 (HTTP ${response.status})`);
     const result = await response.json();
-    authenticatedUser = result.user || null;
+    const user = result.user || null;
+    if (user && !["LCK", "LCK CL"].includes(user.defaultLeagueMode)) {
+      throw new Error("사용자의 기본 리그 모드 정보가 올바르지 않습니다.");
+    }
+    authenticatedUser = user;
   } catch (error) {
     console.error("Could not verify Google session.", error);
     showToast("Google 로그인 상태를 확인할 수 없습니다. 잠시 후 새로고침해 주세요.", "error", 5000);
@@ -4900,7 +4937,11 @@ async function init() {
   renderDraftHistory();
   updateSettingsAuthStatus();
   await Promise.all([loadChampions(), loadAuthSession()]);
+  const defaultLeagueMode = authenticatedUser?.defaultLeagueMode === "LCK CL" ? "LCK CL" : "LCK";
+  if (state.leagueMode !== defaultLeagueMode) setLeagueMode(defaultLeagueMode);
+  setView("history");
   await refreshSharedRecords();
+  renderHistory();
   renderRecordViews();
 }
 

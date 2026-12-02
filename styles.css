@@ -597,6 +597,9 @@ kbd { padding: 2px 4px; color: #a1a39b; background: var(--surface-subtle); borde
 .admin-user-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .admin-user-list:empty { display: none; }
 .admin-user-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px; padding: 7px 2px; color: var(--text); border-bottom: 1px solid var(--line); font-size: 10px; }
+.admin-user-list li > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.admin-user-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; }
+.admin-lck-cl-button.is-enabled { color: var(--accent); background: var(--accent-muted); border-color: var(--line-strong); }
 .admin-role { color: var(--accent); font-size: 9px; }
 .toast-region { position: fixed; z-index: 30; right: 22px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
 .toast { max-width: min(380px, calc(100vw - 32px)); display: flex; align-items: flex-start; gap: 9px; padding: 12px 14px; color: var(--text); background: #252820; border: 1px solid #3b3e34; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.28); font-size: 10px; line-height: 1.55; animation: toast-in .18s ease-out; pointer-events: none; }

@@ -2,6 +2,7 @@ const SESSION_COOKIE = "scrimlab_session";
 const STATE_COOKIE = "scrimlab_oauth_state";
 const SESSION_SECONDS = 8 * 60 * 60;
 const USER_LIST_KEY = "allowed-users";
+const LCK_CL_USERS_KEY = "lck-cl-users";
 export const ADMIN_EMAIL = "whddnjsgg@gmail.com";
 const ALLOWED_DOMAINS = ["@drx.gg"];
 
@@ -50,6 +51,17 @@ export async function readAllowedEmails(env) {
   const emails = JSON.parse(value);
   if (!Array.isArray(emails) || emails.some((email) => typeof email !== "string")) {
     throw new Error("The allowed-user list in AUTH_USERS is invalid.");
+  }
+  return [...new Set(emails.map(normalizeEmail).filter(Boolean))];
+}
+
+export async function readLckClEmails(env) {
+  if (!env.AUTH_USERS) throw new Error("AUTH_USERS KV namespace is not configured.");
+  const value = await env.AUTH_USERS.get(LCK_CL_USERS_KEY);
+  if (!value) return [];
+  const emails = JSON.parse(value);
+  if (!Array.isArray(emails) || emails.some((email) => typeof email !== "string")) {
+    throw new Error("The LCK CL user list in AUTH_USERS is invalid.");
   }
   return [...new Set(emails.map(normalizeEmail).filter(Boolean))];
 }
