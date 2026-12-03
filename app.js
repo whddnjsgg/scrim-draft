@@ -2339,26 +2339,32 @@ function makeDraftArchiveChampionCell(slot, kind, pickIndex, side, pickRole) {
     return cell;
   }
   const image = document.createElement("img");
+  image.className = "draft-archive-champion-image";
   image.src = `https://ddragon.leagueoflegends.com/cdn/${championVersion}/img/champion/${champion.image.full}`;
   image.alt = "";
   image.loading = "lazy";
   const name = document.createElement("span");
   name.className = "draft-archive-champion-name";
   name.textContent = champion.name;
+  name.title = champion.name;
+  const content = document.createElement("span");
+  content.className = `draft-archive-champion-content ${pickRole}`;
+  const positionSlot = document.createElement("span");
+  positionSlot.className = "draft-archive-position-slot";
   let positionIcon = null;
   if (kind === "PICK" && entry.lane) {
     positionIcon = document.createElement("img");
     positionIcon.className = "draft-history-position-icon";
     positionIcon.src = POSITION_MARK_URLS[entry.lane];
     positionIcon.alt = LANES.find((lane) => lane.id === entry.lane)?.label || "";
+    positionSlot.appendChild(positionIcon);
   }
   if (pickRole === "first-pick") {
-    cell.append(name, image);
-    if (positionIcon) cell.appendChild(positionIcon);
+    content.append(name, image, positionSlot);
   } else {
-    if (positionIcon) cell.appendChild(positionIcon);
-    cell.append(image, name);
+    content.append(positionSlot, image, name);
   }
+  cell.appendChild(content);
   return cell;
 }
 
