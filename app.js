@@ -2875,8 +2875,10 @@ function makeStatsMetricPanel(title, headers, rows, emptyMessage = "조건에 �
   });
   thead.appendChild(headerRow);
   const tbody = document.createElement("tbody");
-  rows.forEach((values) => {
+  rows.forEach((rowData) => {
     const row = document.createElement("tr");
+    const values = Array.isArray(rowData) ? rowData : rowData.cells;
+    if (!Array.isArray(rowData) && rowData.className) row.className = rowData.className;
     values.forEach((value) => {
       const cell = document.createElement("td");
       if (value && typeof value === "object" && "text" in value) {
@@ -2924,9 +2926,19 @@ function renderPickMetrics(records) {
 
   const setRows = [];
   for (let round = 1; round <= 3; round += 1) {
+    const integrated = emptyStatsCounts();
     ["BLUE", "RED"].forEach((side) => {
       const counts = setSideStats.get(`${round}|${side}`) || emptyStatsCounts();
-      setRows.push([`${round}세트`, side === "BLUE" ? "블루" : "레드", ...statsOutcomeCells(counts)]);
+      integrated.wins += counts.wins;
+      integrated.losses += counts.losses;
+    });
+    setRows.push([`${round}세트`, "통합", ...statsOutcomeCells(integrated)]);
+    ["BLUE", "RED"].forEach((side) => {
+      const counts = setSideStats.get(`${round}|${side}`) || emptyStatsCounts();
+      setRows.push({
+        className: side === "RED" ? "stats-metric-group-end" : "",
+        cells: [`${round}세트`, side === "BLUE" ? "블루" : "레드", ...statsOutcomeCells(counts)],
+      });
     });
   }
   grid.appendChild(makeStatsMetricPanel(
@@ -2940,7 +2952,10 @@ function renderPickMetrics(records) {
     ["선픽", "후픽"].forEach((pickRole) => {
       const blue = positionSideStats.get(`${id}|${pickRole}|BLUE`) || emptyStatsCounts();
       const red = positionSideStats.get(`${id}|${pickRole}|RED`) || emptyStatsCounts();
-      positionRows.push([label, pickRole, ...statsOutcomeCells(blue), ...statsOutcomeCells(red)]);
+      positionRows.push({
+        className: pickRole === "후픽" ? "stats-metric-group-end" : "",
+        cells: [label, pickRole, ...statsOutcomeCells(blue), ...statsOutcomeCells(red)],
+      });
     });
   });
   grid.appendChild(makeStatsMetricPanel(

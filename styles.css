@@ -420,6 +420,7 @@ kbd { padding: 2px 4px; color: #a1a39b; background: var(--surface-subtle); borde
 .stats-metric-table th, .stats-metric-table td { padding: 8px 7px; border-bottom: 1px solid var(--line); text-align: right; }
 .stats-metric-table th { color: var(--muted); font-size: 9px; font-weight: 600; }
 .stats-metric-table th:first-child, .stats-metric-table td:first-child { text-align: left; }
+.stats-metric-table tbody tr.stats-metric-group-end td { border-bottom: 2px solid var(--line-strong); }
 .stats-metric-table tbody tr:last-child td { border-bottom: 0; }
 .stats-rate-positive { color: var(--accent) !important; font-weight: 700; }
 .stats-rate-negative { color: #e58b8b !important; font-weight: 700; }
