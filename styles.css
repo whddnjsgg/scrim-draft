@@ -362,7 +362,7 @@ kbd { padding: 2px 4px; color: #a1a39b; background: var(--surface-subtle); borde
 .draft-history-load-more-wrap[hidden] { display: none; }
 .draft-history-day { min-width: 0; display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 8px; margin-bottom: 12px; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .draft-history-date { display: grid; align-content: center; justify-items: center; gap: 6px; color: var(--text); background: #171a15; border: 1px solid var(--line); border-radius: 5px; font-size: 9px; font-weight: 600; line-height: 1; white-space: pre-line; }
-.draft-history-patch { color: var(--accent); font-size: 7px; font-weight: 600; line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
+.draft-history-patch { width: 100%; color: var(--accent); font-size: 10px; font-weight: 700; line-height: 1.3; text-align: center; overflow-wrap: anywhere; }
 .draft-history-cards { min-width: 0; display: flex; flex-flow: row nowrap; gap: 7px; overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: 6px; scrollbar-color: var(--line-strong) transparent; scrollbar-width: thin; }
 .draft-history-cards::-webkit-scrollbar { height: 6px; }
 .draft-history-cards::-webkit-scrollbar-track { background: transparent; }
@@ -370,19 +370,19 @@ kbd { padding: 2px 4px; color: #a1a39b; background: var(--surface-subtle); borde
 .draft-history-flat { margin-bottom: 12px; }
 .draft-archive-card { min-width: 240px; max-width: 360px; flex: 1 0 240px; overflow: hidden; background: #171a17; border: 1px solid #454940; border-radius: 4px; }
 .draft-archive-header { min-height: 36px; display: grid; grid-template-columns: minmax(0, 1fr) 54px minmax(0, 1fr); align-items: stretch; background: #222521; border-bottom: 1px solid #62665d; }
-.draft-archive-team { min-width: 0; display: flex; align-items: center; gap: 5px; padding: 4px 6px; }
-.draft-archive-team.red { justify-content: flex-end; }
-.draft-archive-team.first-pick { justify-content: flex-start; }
-.draft-archive-team.second-pick { justify-content: flex-end; }
-.draft-archive-team > span:first-child { color: #7d96eb; font: 700 8px Manrope, sans-serif; }
+.draft-archive-team { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; align-items: center; gap: 1px 5px; padding: 4px 6px; }
+.draft-archive-team.first-pick { text-align: left; }
+.draft-archive-team.second-pick { text-align: right; }
+.draft-archive-team > span:first-child { grid-column: 1; grid-row: 2; justify-self: start; color: #7d96eb; font: 700 8px Manrope, sans-serif; white-space: nowrap; }
+.draft-archive-team.second-pick > span:first-child { justify-self: end; }
 .draft-archive-team.red > span:first-child { color: #e27d88; }
-.draft-archive-team strong { min-width: 0; overflow: hidden; color: #f0f0eb; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
-.draft-archive-team .result-badge { flex: 0 0 auto; padding: 3px 5px; }
+.draft-archive-team strong { min-width: 0; grid-column: 1 / -1; grid-row: 1; overflow: hidden; color: #f0f0eb; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.draft-archive-team .result-badge { grid-column: 2; grid-row: 2; justify-self: end; padding: 3px 5px; white-space: nowrap; }
 .draft-archive-center { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 2px; color: #c3c5bd; border-right: 1px solid #454940; border-left: 1px solid #454940; }
 .draft-archive-center strong { color: var(--text); font: 700 8px Manrope, sans-serif; }
 .draft-archive-center span { color: var(--muted); font: 600 7px Manrope, sans-serif; }
 .draft-archive-date-patch { grid-column: 1 / -1; display: flex; justify-content: center; gap: 8px; padding: 3px 4px; color: #b7bab1; border-top: 1px solid #3b3e37; font-size: 8px; }
-.draft-archive-date-patch small { color: var(--accent); font-size: 8px; }
+.draft-archive-date-patch small { color: var(--accent); font-size: 11px; font-weight: 700; line-height: 1.2; }
 .draft-archive-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
 .draft-archive-table td { height: 25px; padding: 2px 4px; border-bottom: 1px solid rgba(255,255,255,.13); }
 .draft-archive-table tr:last-child td { border-bottom: 0; }

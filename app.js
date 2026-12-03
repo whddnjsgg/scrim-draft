@@ -2306,7 +2306,7 @@ function makeDraftArchiveTeam(name, side, result, pickRole) {
   const team = document.createElement("div");
   team.className = `draft-archive-team ${side.toLowerCase()} ${pickRole === "선픽" ? "first-pick" : "second-pick"}`;
   const sideLabel = document.createElement("span");
-  sideLabel.textContent = `${side} · ${pickRole}`;
+  sideLabel.textContent = `${side}-${pickRole}`;
   const teamNameNode = document.createElement("strong");
   teamNameNode.textContent = name || `${side}팀`;
   teamNameNode.title = teamNameNode.textContent;
