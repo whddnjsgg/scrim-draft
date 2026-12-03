@@ -51,6 +51,20 @@ function Get-Number {
   return 0.0
 }
 
+function Get-OptionalNumber {
+  param(
+    [object]$Value,
+    [string]$FieldName = "objective field"
+  )
+
+  if ([string]::IsNullOrWhiteSpace([string]$Value)) { return $null }
+  $number = 0.0
+  if ([double]::TryParse([string]$Value, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$number) -and -not [double]::IsNaN($number) -and -not [double]::IsInfinity($number)) {
+    return $number
+  }
+  throw "Invalid Oracle's Elixir value for $($FieldName): '$Value'."
+}
+
 function Get-LeagueLabel {
   param([string]$League, [string]$Date)
 
@@ -67,8 +81,8 @@ function Get-LeagueLabel {
 $matches = foreach ($group in ($teamRows | Group-Object { "$($_.league)|$($_.gameid)" })) {
   $blueRows = @($group.Group | Where-Object { $_.side -eq "Blue" })
   $redRows = @($group.Group | Where-Object { $_.side -eq "Red" })
-  if ($blueRows.Count -ne 1 -or $redRows.Count -ne 1) {
-    throw "Expected one Blue and one Red team row for game $($group.Name)."
+  if ($group.Group.Count -ne 2 -or $blueRows.Count -ne 1 -or $redRows.Count -ne 1) {
+    throw "Expected exactly one Blue and one Red team row for game $($group.Name); found $($group.Group.Count) team rows."
   }
 
   $blue = $blueRows[0]
@@ -93,6 +107,20 @@ $matches = foreach ($group in ($teamRows | Group-Object { "$($_.league)|$($_.gam
     redBans = Get-DraftFields $red "ban"
     bluePicks = Get-DraftFields $blue "pick"
     redPicks = Get-DraftFields $red "pick"
+    blueObjectives = [pscustomobject]@{
+      voidGrubs = Get-OptionalNumber $blue.void_grubs "Blue void_grubs"
+      heralds = Get-OptionalNumber $blue.heralds "Blue heralds"
+      dragons = Get-OptionalNumber $blue.dragons "Blue dragons"
+      firstBaron = Get-OptionalNumber $blue.firstbaron "Blue firstbaron"
+      firstDragon = Get-OptionalNumber $blue.firstdragon "Blue firstdragon"
+    }
+    redObjectives = [pscustomobject]@{
+      voidGrubs = Get-OptionalNumber $red.void_grubs "Red void_grubs"
+      heralds = Get-OptionalNumber $red.heralds "Red heralds"
+      dragons = Get-OptionalNumber $red.dragons "Red dragons"
+      firstBaron = Get-OptionalNumber $red.firstbaron "Red firstbaron"
+      firstDragon = Get-OptionalNumber $red.firstdragon "Red firstdragon"
+    }
   }
 }
 

@@ -206,20 +206,37 @@
 
         <section class="view active" id="history-view">
           <div class="history-summary" id="history-summary"></div>
-          <section class="panel history-panel">
-            <div class="section-title">
-              <h2>저장한 세트</h2>
-              <div class="history-heading-actions">
-                <button class="button button-outline history-undo-button" id="history-undo" disabled>↶ 되돌리기</button>
-                <span class="history-total" id="history-total">0개 기록</span>
-                <button class="button button-outline" id="history-export">기록 내보내기 ↓</button>
+          <div class="history-layout">
+            <section class="panel history-panel">
+              <div class="section-title">
+                <h2>저장한 세트</h2>
+                <div class="history-heading-actions">
+                  <button class="button button-outline history-undo-button" id="history-undo" disabled>↶ 되돌리기</button>
+                  <span class="history-total" id="history-total">0개 기록</span>
+                  <button class="button button-outline" id="history-export">기록 내보내기 ↓</button>
+                </div>
               </div>
-            </div>
-            <div class="history-table-wrap" id="history-table-wrap">
-              <table class="history-table"><thead><tr><th>날짜</th><th>패치</th><th>상대팀</th><th>결과</th><th>세트별 스크림 결과</th><th>기록</th></tr></thead><tbody id="history-rows"></tbody></table>
-            </div>
-            <div class="empty-state" id="history-empty"><span class="empty-state-icon">⌁</span><strong>아직 저장된 스크림이 없습니다.</strong><span>밴픽 보드에서 첫 세트를 플레이하고 기록을 저장해 보세요.</span><button class="button button-outline" data-go-draft>밴픽 시작하기</button></div>
-          </section>
+              <div class="history-table-wrap" id="history-table-wrap">
+                <table class="history-table"><thead><tr><th>날짜</th><th>패치</th><th>상대팀</th><th>결과</th><th>세트별 스크림 결과</th><th>기록</th></tr></thead><tbody id="history-rows"></tbody></table>
+              </div>
+              <div class="empty-state" id="history-empty"><span class="empty-state-icon">⌁</span><strong>아직 저장된 스크림이 없습니다.</strong><span>밴픽 보드에서 첫 세트를 플레이하고 기록을 저장해 보세요.</span><button class="button button-outline" data-go-draft>밴픽 시작하기</button></div>
+            </section>
+            <section class="panel opponent-history-panel" aria-labelledby="opponent-history-title">
+              <div class="section-title">
+                <div>
+                  <span class="eyebrow">MATCH WIN RATE</span>
+                  <h2 id="opponent-history-title">상대팀별 매치 승률</h2>
+                </div>
+                <span class="history-total" id="opponent-history-total">0팀</span>
+              </div>
+              <div class="opponent-history-table-wrap">
+                <table class="opponent-history-table">
+                  <thead><tr><th scope="col">상대팀</th><th scope="col">승</th><th scope="col">패</th><th scope="col">무</th><th scope="col">승률</th></tr></thead>
+                  <tbody id="opponent-history-rows"></tbody>
+                </table>
+              </div>
+            </section>
+          </div>
         </section>
 
         <section class="view" id="draft-history-view">
@@ -240,6 +257,11 @@
         </section>
 
         <section class="view" id="stats-view">
+          <div class="analysis-tabs" id="stats-view-tabs" role="tablist" aria-label="전략 분석 지표">
+            <button class="analysis-tab active" type="button" role="tab" data-stats-view="draft" aria-selected="true">밴픽</button>
+            <button class="analysis-tab" type="button" role="tab" data-stats-view="pick" aria-selected="false">밴픽지표</button>
+            <button class="analysis-tab" type="button" role="tab" data-stats-view="objectives" aria-selected="false">오브젝트지표</button>
+          </div>
           <div class="analysis-filters panel">
             <div class="analysis-primary-filters">
               <div class="champion-rate-league-filter">
@@ -262,7 +284,7 @@
               <label>기록<select id="stats-type-filter"><option value="ALL">스크림·대회</option><option value="스크림">스크림</option><option value="대회">대회</option></select></label>
             </div>
           </div>
-          <div id="stats-content"></div>
+          <div id="stats-content" role="tabpanel" aria-label="밴픽 지표"></div>
         </section>
 
         <section class="view" id="champion-rates-view">

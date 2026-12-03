@@ -73,6 +73,7 @@ let statsLeagues = null;
 let statsPatches = null;
 let statsPatchLeagueKey = "";
 let statsOtherPatchesOpen = false;
+let statsActiveView = "draft";
 const KRX_CL_SCRIM_LEAGUE = "LCK CL 스크림";
 const LCK_SCRIM_LEAGUE = "LCK 스크림";
 const ANALYSIS_LEAGUE_FILTERS = [
@@ -1931,12 +1932,11 @@ function renderHistory() {
   const recentSetStats = getSetStats(recentRecords);
   const allMatchStats = getMatchStats(matches);
   const recentMatchStats = getMatchStats(recentMatches);
-  $("history-summary").innerHTML = [
-    statCard("매치 전적 · 전체", formatHistoryStats(allMatchStats)),
-    statCard("세트 전적 · 전체", formatHistoryStats(allSetStats)),
-    statCard("매치 전적 · 최근 7일", formatHistoryStats(recentMatchStats)),
-    statCard("세트 전적 · 최근 7일", formatHistoryStats(recentSetStats)),
-  ].join("");
+  $("history-summary").replaceChildren(
+    historySummaryCard("스크림 전적 (전체)", allMatchStats, allSetStats),
+    historySummaryCard("스크림 전적 (최근 7일)", recentMatchStats, recentSetStats),
+  );
+  renderOpponentMatchStats(matches);
 
   matches.forEach((match) => {
     const row = document.createElement("tr");
@@ -1983,6 +1983,66 @@ function renderHistory() {
     actions.appendChild(detailsButton);
     row.append(date, patch, opponent, result, setResults, actions);
     rows.append(row, detailsRow);
+  });
+}
+
+function renderOpponentMatchStats(matches) {
+  const rows = $("opponent-history-rows");
+  const opponentStats = new Map();
+  matches.forEach((match) => {
+    const teamName = match.opponentTeam || "상대 팀";
+    const key = normalizedTeamName(teamName) || teamName.toLocaleLowerCase("ko");
+    if (!opponentStats.has(key)) {
+      opponentStats.set(key, { teamName, wins: 0, losses: 0, draws: 0 });
+    }
+    const stats = opponentStats.get(key);
+    const outcome = matchOutcome(match.records);
+    if (outcome === "승") stats.wins += 1;
+    if (outcome === "패") stats.losses += 1;
+    if (outcome === "무") stats.draws += 1;
+  });
+
+  $("opponent-history-total").textContent = `${opponentStats.size}팀`;
+  $("opponent-history-title").textContent = `${state.ourTeam || "우리 팀"} 상대팀별 매치 승률`;
+  rows.replaceChildren();
+  const sortedStats = [...opponentStats.values()].sort((a, b) => (
+    (b.wins + b.losses + b.draws) - (a.wins + a.losses + a.draws)
+    || a.teamName.localeCompare(b.teamName, "ko")
+  ));
+  if (!sortedStats.length) {
+    const row = document.createElement("tr");
+    const empty = document.createElement("td");
+    empty.className = "opponent-history-empty";
+    empty.colSpan = 5;
+    empty.textContent = "매치 기록이 쌓이면 상대팀별 승률이 표시됩니다.";
+    row.appendChild(empty);
+    rows.appendChild(row);
+    return;
+  }
+
+  sortedStats.forEach((stats) => {
+    const row = document.createElement("tr");
+    const team = document.createElement("th");
+    team.scope = "row";
+    team.textContent = stats.teamName;
+    row.appendChild(team);
+    [stats.wins, stats.losses, stats.draws].forEach((value) => {
+      const cell = document.createElement("td");
+      cell.textContent = String(value);
+      row.appendChild(cell);
+    });
+
+    const resolvedMatches = stats.wins + stats.losses;
+    const rateCell = document.createElement("td");
+    const rate = document.createElement("span");
+    const winRate = calculateWinRate(stats.wins, stats.losses);
+    rate.className = `opponent-win-rate ${
+      !resolvedMatches ? "unresolved" : stats.wins > stats.losses ? "above" : stats.wins < stats.losses ? "below" : "even"
+    }`;
+    rate.textContent = resolvedMatches ? `${winRate}%` : "—";
+    rateCell.appendChild(rate);
+    row.appendChild(rateCell);
+    rows.appendChild(row);
   });
 }
 
@@ -2041,6 +2101,8 @@ function makeLckcArchiveRecords() {
       result: blueWon === null ? "미정" : blueWon ? "승" : "패",
       leagueTier: leagueMode,
       actions,
+      blueObjectives: match.blueObjectives || null,
+      redObjectives: match.redObjectives || null,
     };
   });
   return lckcArchiveRecords;
@@ -2417,8 +2479,41 @@ function getMatchStats(matches) {
   };
 }
 
-function formatHistoryStats(stats) {
-  return `${stats.wins}승 ${stats.losses}패 ${stats.draws}무<small>승률 ${calculateWinRate(stats.wins, stats.losses)}%</small>`;
+function historySummaryCard(title, matchStats, setStats) {
+  const card = document.createElement("section");
+  card.className = "history-summary-card";
+  const heading = document.createElement("h2");
+  heading.className = "history-summary-title";
+  heading.textContent = title;
+  const stats = document.createElement("div");
+  stats.className = "history-summary-stats";
+  stats.append(
+    historySummaryStat("매치 기준", matchStats),
+    historySummaryStat("세트 기준", setStats),
+  );
+  card.append(heading, stats);
+  return card;
+}
+
+function historySummaryStat(label, stats) {
+  const item = document.createElement("div");
+  item.className = "history-summary-stat";
+  const heading = document.createElement("span");
+  heading.className = "history-summary-stat-label";
+  heading.textContent = label;
+  const record = document.createElement("strong");
+  record.className = "history-summary-record";
+  record.textContent = `${stats.wins}승 ${stats.losses}패 ${stats.draws}무`;
+  const rate = document.createElement("div");
+  const trend = stats.wins > stats.losses ? "above" : stats.wins < stats.losses ? "below" : "even";
+  rate.className = `history-summary-rate ${trend}`;
+  const rateLabel = document.createElement("span");
+  rateLabel.textContent = "승률";
+  const rateValue = document.createElement("strong");
+  rateValue.textContent = `${calculateWinRate(stats.wins, stats.losses)}%`;
+  rate.append(rateLabel, rateValue);
+  item.append(heading, record, rate);
+  return item;
 }
 
 function makeResultBadge(result, label) {
@@ -2540,6 +2635,14 @@ function createPatchOption(value, labelText, checked, onChange) {
 
 function renderStats() {
   const content = $("stats-content");
+  const viewLabels = { draft: "밴픽", pick: "밴픽지표", objectives: "오브젝트지표" };
+  document.querySelectorAll("[data-stats-view]").forEach((button) => {
+    const active = button.dataset.statsView === statsActiveView;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-selected", String(active));
+    button.tabIndex = active ? 0 : -1;
+  });
+  content.setAttribute("aria-label", viewLabels[statsActiveView]);
   const teamFilter = $("stats-team-filter");
   const selectedTeam = teamFilter.value || "ALL";
   const allRecords = [...state.records, ...makeLckcArchiveRecords()];
@@ -2614,6 +2717,8 @@ function renderStats() {
   ]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko"));
   teamFilter.replaceChildren(new Option("전체 팀", "ALL"), ...teams.map((team) => new Option(team, team)));
   teamFilter.value = teams.includes(selectedTeam) || selectedTeam === "ALL" ? selectedTeam : "ALL";
+  const selectedSide = $("stats-side-filter").value;
+  const selectedPick = $("stats-pick-filter").value;
   const filtered = leagueRecords.filter((record) => {
     const blueTeam = record.blueTeamName || (teamSide(record, record.ourTeam) === "BLUE" ? record.ourTeam : record.opponentTeam);
     const redTeam = record.redTeamName || (blueTeam === record.ourTeam ? record.opponentTeam : record.ourTeam);
@@ -2621,19 +2726,14 @@ function renderStats() {
     if (!allPatchesSelected && !statsPatches.has(record.patchVersion)) return false;
     if ($("stats-game-filter").value === "1" && !isMatchOpeningGame(record.gameNumber)) return false;
     if ($("stats-type-filter").value !== "ALL" && ($("stats-type-filter").value !== (record.matchType || "스크림"))) return false;
-    const focusTeam = selectedTeam === "ALL"
-      ? ["LCKC", "OE"].includes(record.source) ? record.blueTeamName : record.ourTeam
-      : selectedTeam;
-    if ($("stats-pick-filter").value !== "ALL" && teamPickRole(record, focusTeam) !== $("stats-pick-filter").value) return false;
-    if ($("stats-side-filter").value !== "ALL" && teamSide(record, focusTeam) !== $("stats-side-filter").value) return false;
     return true;
   });
-  const records = filtered.map((record) => ({
-    record,
-    team: selectedTeam === "ALL"
-      ? ["LCKC", "OE"].includes(record.source) ? record.blueTeamName : record.ourTeam
-      : selectedTeam,
-  }));
+  const records = filtered.flatMap((record) => statsTeamsForRecord(record, selectedTeam, selectedSide)
+    .map((team) => ({ record, team })))
+    .filter(({ record, team }) => (
+      (selectedPick === "ALL" || teamPickRole(record, team) === selectedPick)
+      && (selectedSide === "ALL" || teamSide(record, team) === selectedSide)
+    ));
   const outcomes = records.map(({ record, team }) => outcomeForTeam(record, team)).filter(Boolean);
   const wins = outcomes.filter((result) => result === "승").length;
   const losses = outcomes.filter((result) => result === "패").length;
@@ -2659,6 +2759,14 @@ function renderStats() {
     empty.className = "panel empty-state stats-empty";
     empty.innerHTML = '<span class="empty-state-icon">⌁</span><strong>조건에 맞는 밴픽 기록이 없습니다.</strong><span>필터를 바꾸거나 밴픽 보드에서 기록을 저장해 주세요.</span><button class="button button-outline" data-go-draft>밴픽 시작하기</button>';
     content.appendChild(empty);
+    return;
+  }
+  if (statsActiveView === "pick") {
+    content.appendChild(renderPickMetrics(records));
+    return;
+  }
+  if (statsActiveView === "objectives") {
+    content.appendChild(renderObjectiveMetrics(records, selectedTeam));
     return;
   }
 
@@ -2707,7 +2815,7 @@ function renderStats() {
   const heading = document.createElement("h2");
   heading.textContent = `밴픽 기록 보기 · ${allLeaguesSelected ? "전체 리그" : selectedLeagues.join(" · ") || "리그 미선택"}`;
   recordPanel.appendChild(heading);
-  records.forEach(({ record }) => {
+  [...new Set(records.map(({ record }) => record))].forEach((record) => {
     const item = document.createElement("details");
     item.className = "analysis-record";
     const summary = document.createElement("summary");
@@ -2716,6 +2824,327 @@ function renderStats() {
     recordPanel.appendChild(item);
   });
   content.appendChild(recordPanel);
+}
+
+function emptyStatsCounts() {
+  return { wins: 0, losses: 0 };
+}
+
+function addStatsOutcome(counts, outcome) {
+  if (outcome === "승") counts.wins += 1;
+  if (outcome === "패") counts.losses += 1;
+}
+
+function statsRateCell(counts) {
+  const total = counts.wins + counts.losses;
+  if (!total) return { text: "—", className: "stats-rate-empty" };
+  const rate = counts.wins / total * 100;
+  const className = rate > 50 ? "stats-rate-positive" : rate < 50 ? "stats-rate-negative" : "stats-rate-even";
+  return { text: `${rate.toFixed(2)}%`, className };
+}
+
+function statsOutcomeCells(counts) {
+  return [counts.wins, counts.losses, statsRateCell(counts)];
+}
+
+function makeStatsMetricPanel(title, headers, rows, emptyMessage = "조건에 맞는 기록이 없습니다.") {
+  const panel = document.createElement("section");
+  panel.className = "panel stats-metric-panel";
+  const heading = document.createElement("h2");
+  heading.textContent = title;
+  panel.appendChild(heading);
+  if (!rows.length) {
+    const empty = document.createElement("p");
+    empty.className = "stats-table-empty";
+    empty.textContent = emptyMessage;
+    panel.appendChild(empty);
+    return panel;
+  }
+
+  const wrap = document.createElement("div");
+  wrap.className = "stats-table-wrap";
+  const table = document.createElement("table");
+  table.className = "stats-metric-table";
+  const thead = document.createElement("thead");
+  const headerRow = document.createElement("tr");
+  headers.forEach((label) => {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = label;
+    headerRow.appendChild(cell);
+  });
+  thead.appendChild(headerRow);
+  const tbody = document.createElement("tbody");
+  rows.forEach((values) => {
+    const row = document.createElement("tr");
+    values.forEach((value) => {
+      const cell = document.createElement("td");
+      if (value && typeof value === "object" && "text" in value) {
+        cell.className = value.className || "";
+        cell.textContent = String(value.text);
+      } else {
+        cell.textContent = String(value);
+      }
+      row.appendChild(cell);
+    });
+    tbody.appendChild(row);
+  });
+  table.append(thead, tbody);
+  wrap.appendChild(table);
+  panel.appendChild(wrap);
+  return panel;
+}
+
+function renderPickMetrics(records) {
+  const grid = document.createElement("div");
+  grid.className = "stats-metric-grid";
+  const setSideStats = new Map();
+  const positionSideStats = new Map();
+  records.forEach(({ record, team }) => {
+    const outcome = outcomeForTeam(record, team);
+    const side = teamSide(record, team);
+    if (!outcome || !side) return;
+    const round = ((Math.max(1, Number(record.gameNumber) || 1) - 1) % 3) + 1;
+    const setKey = `${round}|${side}`;
+    if (!setSideStats.has(setKey)) setSideStats.set(setKey, emptyStatsCounts());
+    addStatsOutcome(setSideStats.get(setKey), outcome);
+
+    const actions = Array.isArray(record.actions) ? record.actions : [];
+    actions.forEach((entry, pickIndex) => {
+      if (entry?.kind !== "PICK" || entry.team !== side) return;
+      const lane = normalizeLane(entry.lane);
+      const laneInfo = LANES.find((candidate) => candidate.id === lane);
+      const pickRole = positionPickOrder(actions, side, lane, pickIndex);
+      if (!laneInfo || !pickRole) return;
+      const key = `${laneInfo.id}|${pickRole}|${side}`;
+      if (!positionSideStats.has(key)) positionSideStats.set(key, emptyStatsCounts());
+      addStatsOutcome(positionSideStats.get(key), outcome);
+    });
+  });
+
+  const setRows = [];
+  for (let round = 1; round <= 3; round += 1) {
+    ["BLUE", "RED"].forEach((side) => {
+      const counts = setSideStats.get(`${round}|${side}`) || emptyStatsCounts();
+      setRows.push([`${round}세트`, side === "BLUE" ? "블루" : "레드", ...statsOutcomeCells(counts)]);
+    });
+  }
+  grid.appendChild(makeStatsMetricPanel(
+    "피어리스 세트 · 진영별 승률",
+    ["세트", "진영", "승", "패", "승률"],
+    setRows,
+  ));
+
+  const positionRows = [];
+  LANES.forEach(({ id, label }) => {
+    ["선픽", "후픽"].forEach((pickRole) => {
+      const blue = positionSideStats.get(`${id}|${pickRole}|BLUE`) || emptyStatsCounts();
+      const red = positionSideStats.get(`${id}|${pickRole}|RED`) || emptyStatsCounts();
+      positionRows.push([label, pickRole, ...statsOutcomeCells(blue), ...statsOutcomeCells(red)]);
+    });
+  });
+  grid.appendChild(makeStatsMetricPanel(
+    "포지션 · 진영별 선후픽 승률",
+    ["포지션", "선후픽", "블루 승", "블루 패", "블루 승률", "레드 승", "레드 패", "레드 승률"],
+    positionRows,
+  ));
+
+  grid.append(
+    renderPositionPickOrderPanel(records, "선픽"),
+    renderPositionPickOrderPanel(records, "후픽"),
+  );
+  return grid;
+}
+
+function positionPickOrder(actions, side, lane, ownIndex) {
+  if (!lane) return null;
+  const opponentIndex = actions.findIndex((entry) => (
+    entry?.kind === "PICK"
+    && entry.team !== side
+    && normalizeLane(entry.lane) === lane
+  ));
+  if (opponentIndex < 0) return null;
+  return ownIndex < opponentIndex ? "선픽" : "후픽";
+}
+
+function renderPositionPickOrderPanel(records, teamPickRoleFilter) {
+  const countsByPosition = new Map();
+  records.forEach(({ record, team }) => {
+    if (teamPickRole(record, team) !== teamPickRoleFilter) return;
+    const outcome = outcomeForTeam(record, team);
+    const side = teamSide(record, team);
+    const actions = Array.isArray(record.actions) ? record.actions : [];
+    if (!outcome || !side) return;
+    actions.forEach((entry, ownIndex) => {
+      if (entry?.kind !== "PICK" || entry.team !== side) return;
+      const lane = normalizeLane(entry.lane);
+      const laneInfo = LANES.find((candidate) => candidate.id === lane);
+      if (!laneInfo) return;
+      const pickOrder = positionPickOrder(actions, side, lane, ownIndex);
+      if (!pickOrder) return;
+      const key = `${lane}|${pickOrder}`;
+      if (!countsByPosition.has(key)) countsByPosition.set(key, emptyStatsCounts());
+      addStatsOutcome(countsByPosition.get(key), outcome);
+    });
+  });
+
+  const rows = LANES.map(({ id, label }) => {
+    const first = countsByPosition.get(`${id}|선픽`) || emptyStatsCounts();
+    const second = countsByPosition.get(`${id}|후픽`) || emptyStatsCounts();
+    return [label, ...statsOutcomeCells(first), ...statsOutcomeCells(second)];
+  });
+  return makeStatsMetricPanel(
+    `${teamPickRoleFilter} 경기 · 포지션별 선후픽 승률`,
+    ["포지션", "선픽 승", "선픽 패", "선픽 승률", "후픽 승", "후픽 패", "후픽 승률"],
+    rows,
+  );
+}
+
+function objectiveNumber(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function renderObjectiveMetrics(records, selectedTeam) {
+  const grid = document.createElement("div");
+  grid.className = "stats-metric-grid";
+  const objectiveRecords = records.flatMap(({ record, team }) => {
+    if (!["OE", "LCKC"].includes(record.source)) return [];
+    const side = teamSide(record, team);
+    const outcome = outcomeForTeam(record, team);
+    const objectives = side === "BLUE" ? record.blueObjectives : side === "RED" ? record.redObjectives : null;
+    if (!side || !outcome || !objectives) return [];
+    const hasObjectiveValues = Object.values(objectives).some((value) => objectiveNumber(value) !== null);
+    return hasObjectiveValues ? [{ record, team, side, outcome, objectives }] : [];
+  });
+  if (!objectiveRecords.length) {
+    const panel = document.createElement("section");
+    panel.className = "panel stats-objective-notice";
+    const heading = document.createElement("h2");
+    heading.textContent = "Oracle’s Elixir 오브젝트 데이터가 없습니다.";
+    const message = document.createElement("p");
+    message.textContent = "현재 선택 조건에서 오브젝트 통계가 포함된 대회 기록을 찾지 못했습니다. 최신 Oracle’s Elixir CSV로 가져오기 스크립트를 실행한 뒤 생성된 data/lckc-2026.js를 배포해 주세요. 스크림 기록은 오브젝트 통계를 포함하지 않습니다.";
+    panel.append(heading, message);
+    grid.appendChild(panel);
+    return grid;
+  }
+
+  const scopes = [
+    { label: selectedTeam === "ALL" ? "전체 팀" : selectedTeam, side: null },
+    { label: "블루 진영", side: "BLUE" },
+    { label: "레드 진영", side: "RED" },
+  ];
+  const voidGrubCounts = [...new Set(objectiveRecords
+    .map(({ objectives }) => objectiveNumber(objectives.voidGrubs))
+    .filter((value) => value !== null))]
+    .sort((a, b) => a - b);
+  const voidGrubRows = voidGrubCounts.length
+    ? [...new Set([0, 1, 2, 3, ...voidGrubCounts])].sort((a, b) => a - b).map((count) => {
+    const cells = [String(count)];
+    scopes.forEach((scope) => {
+      const matches = objectiveRecords.filter(({ objectives, side }) => (
+        (scope.side === null || side === scope.side) && objectiveNumber(objectives.voidGrubs) === count
+      ));
+      cells.push(...statsOutcomeCells(statsCountsForRecords(matches)));
+    });
+    return cells;
+    })
+    : [];
+  grid.appendChild(makeStatsMetricPanel(
+    "유충 획득 수별 승률",
+    ["유충 수", ...scopes.flatMap(({ label }) => [`${label} 승`, "패", "승률"])],
+    voidGrubRows,
+    "Oracle’s Elixir에서 유충 획득 수를 제공하지 않습니다.",
+  ));
+
+  grid.append(
+    makeObjectiveAcquisitionPanel("전령 획득 여부", objectiveRecords, scopes, (objectives) => {
+      const count = objectiveNumber(objectives.heralds);
+      return count === null ? null : count > 0;
+    }, "획득", "미획득"),
+    makeObjectiveAcquisitionPanel("첫 바론 획득 여부", objectiveRecords, scopes, (objectives) => {
+      const firstBaron = objectiveNumber(objectives.firstBaron);
+      return firstBaron === null ? null : firstBaron > 0;
+    }, "첫 바론 획득", "첫 바론 미획득"),
+    makeObjectiveAcquisitionPanel("첫 용", objectiveRecords, scopes, (objectives) => {
+      const firstDragon = objectiveNumber(objectives.firstDragon);
+      return firstDragon === null ? null : firstDragon > 0;
+    }, "첫 용 획득", "첫 용 미획득"),
+    makeObjectiveAcquisitionPanel("1·2용 중 하나 이상 획득", objectiveRecords, scopes, (objectives) => {
+      const dragons = objectiveNumber(objectives.dragons);
+      return dragons === null ? null : dragons >= 1;
+    }, "획득", "미획득"),
+    makeObjectiveAcquisitionPanel("1·2용 모두 획득", objectiveRecords, scopes, (objectives) => {
+      const dragons = objectiveNumber(objectives.dragons);
+      return dragons === null ? null : dragons >= 2;
+    }, "획득", "미획득"),
+    renderFirstDragonTimePanel(objectiveRecords),
+  );
+  return grid;
+}
+
+function statsCountsForRecords(records) {
+  const counts = emptyStatsCounts();
+  records.forEach(({ outcome }) => addStatsOutcome(counts, outcome));
+  return counts;
+}
+
+function makeObjectiveAcquisitionPanel(title, records, scopes, getAcquired, acquiredLabel, notAcquiredLabel) {
+  if (!records.some(({ objectives }) => getAcquired(objectives) !== null)) {
+    return makeStatsMetricPanel(title, ["구분", "진영", "승", "패", "승률"], [], "Oracle’s Elixir에서 이 오브젝트 지표를 제공하지 않습니다.");
+  }
+  const rows = [];
+  [true, false].forEach((acquired) => {
+    scopes.forEach((scope) => {
+      const matches = records.filter(({ objectives, side }) => {
+        if (scope.side && side !== scope.side) return false;
+        const value = getAcquired(objectives);
+        return value !== null && value === acquired;
+      });
+      rows.push([
+        acquired ? acquiredLabel : notAcquiredLabel,
+        scope.label,
+        ...statsOutcomeCells(statsCountsForRecords(matches)),
+      ]);
+    });
+  });
+  return makeStatsMetricPanel(title, ["구분", "진영", "승", "패", "승률"], rows);
+}
+
+function renderFirstDragonTimePanel(records) {
+  const rows = [];
+  [
+    { label: "전체", side: null },
+    { label: "블루 진영", side: "BLUE" },
+    { label: "레드 진영", side: "RED" },
+  ].forEach((scope) => {
+    const times = records
+      .filter(({ side }) => scope.side === null || side === scope.side)
+      .map(({ objectives }) => objectiveNumber(objectives.firstDragonTimeMinutes))
+      .filter((value) => value !== null);
+    const average = times.length
+      ? `${(times.reduce((sum, value) => sum + value, 0) / times.length).toFixed(1)}분`
+      : "—";
+    rows.push([scope.label, average]);
+  });
+  const panel = makeStatsMetricPanel("첫 용 평균 획득 시간", ["진영", "평균"], rows);
+  const note = document.createElement("p");
+  note.className = "stats-table-note";
+  note.textContent = "현재 Oracle’s Elixir 팀 통계 CSV에는 첫 용 획득 시각이 없어 평균을 계산할 수 없습니다.";
+  panel.appendChild(note);
+  return panel;
+}
+
+function statsTeamsForRecord(record, selectedTeam, selectedSide) {
+  if (selectedTeam !== "ALL") return [selectedTeam];
+  if (record.source !== "OE" && record.source !== "LCKC") return [record.ourTeam].filter(Boolean);
+
+  const blueTeam = record.blueTeamName || (teamSide(record, record.ourTeam) === "BLUE" ? record.ourTeam : record.opponentTeam);
+  const redTeam = record.redTeamName || (blueTeam === record.ourTeam ? record.opponentTeam : record.ourTeam);
+  if (selectedSide === "BLUE") return [blueTeam].filter(Boolean);
+  if (selectedSide === "RED") return [redTeam].filter(Boolean);
+  return [blueTeam, redTeam].filter(Boolean);
 }
 
 function recordLeague(record) {
@@ -4763,6 +5192,28 @@ function initForm() {
   $("champion-search").addEventListener("input", (event) => {
     state.search = event.target.value;
     renderChampions();
+  });
+  $("stats-view-tabs").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-stats-view]");
+    if (!button) return;
+    statsActiveView = button.dataset.statsView;
+    renderStats();
+  });
+  $("stats-view-tabs").addEventListener("keydown", (event) => {
+    const buttons = [...$("stats-view-tabs").querySelectorAll("[data-stats-view]")];
+    const currentIndex = buttons.indexOf(document.activeElement);
+    if (currentIndex < 0) return;
+    const nextIndex = event.key === "ArrowRight"
+      ? (currentIndex + 1) % buttons.length
+      : event.key === "ArrowLeft"
+        ? (currentIndex + buttons.length - 1) % buttons.length
+        : event.key === "Home" ? 0
+          : event.key === "End" ? buttons.length - 1 : -1;
+    if (nextIndex < 0) return;
+    event.preventDefault();
+    statsActiveView = buttons[nextIndex].dataset.statsView;
+    renderStats();
+    buttons[nextIndex].focus();
   });
   ["stats-team-filter", "stats-game-filter", "stats-pick-filter", "stats-side-filter", "stats-type-filter"].forEach((id) => {
     $(id).addEventListener("change", renderStats);

@@ -30,6 +30,8 @@ PowerShell에서 프로젝트 폴더로 이동해 아래 명령을 실행한 뒤
 
 Oracle's Elixir 가져오기 스크립트는 LCK·LCK CL·LPL·국제대회 밴픽 경기와 해당 리그의 선수 데이터를 생성합니다. 체크인된 데이터 파일을 최신 CSV로 갱신하려면 PowerShell에서 `.\scripts\import-lckc-csv.ps1 "C:\경로\2026_LoL_esports_match_data_from_OraclesElixir.csv"`를 실행해 `data/lckc-2026.js`와 `data/oe-2026-champions.js`를 다시 생성합니다. 자동 갱신 워크플로우를 사용할 경우 GitHub Actions Secret `OE_CSV_URL`에 CSV 다운로드 URL을 설정합니다. 스크림 기록은 선택된 리그 태그, 승패, 실제 포지션, 픽별 선수 이름을 저장하고 챔피언 승률과 선수 매치업에 반영합니다. OE에 없는 스크림 GD@15/KDA는 임의로 0 처리하지 않습니다.
 
+전략 분석은 `밴픽`, `밴픽지표`, `오브젝트지표` 탭으로 나뉘며 리그·패치·팀·세트·선후픽·진영·기록 필터를 공유합니다. 오브젝트 지표는 OE 팀 행의 `void_grubs`, `heralds`, `dragons`, `firstbaron`, `firstdragon` 필드를 사용합니다. 기존 정적 파일에 이 값이 없다면 위 명령으로 CSV를 다시 가져와야 합니다. 스크림 기록에는 오브젝트 수치가 저장되지 않으며, OE 팀 행에는 첫 용 획득 시각도 없어 해당 평균 시간은 표시할 수 없습니다.
+
 ## Cloudflare Pages 배포
 
 이 앱은 정적 HTML/CSS/JavaScript와 Cloudflare Pages Functions로 구성되어 있고 npm 패키지나 빌드 단계가 필요 없습니다.
