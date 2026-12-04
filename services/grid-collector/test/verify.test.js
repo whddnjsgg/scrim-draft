@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { analyzeProcessedMatches } from "../verify.js";
+import { mergeProcessedMatches, parseSeriesDirectory } from "../parser.js";
 
 function makeMatch(overrides = {}) {
   const actions = Array.from({ length: 20 }, (_unused, index) => ({
@@ -61,4 +65,35 @@ test("processed matches must be an array", () => {
 
 test("empty processed dataset is marked for verification failure", () => {
   assert.equal(analyzeProcessedMatches([]).emptyDataset, true);
+});
+
+test("merging no newly parsed games still creates or preserves the processed file", async (t) => {
+  const temporaryDirectory = await mkdtemp(join(tmpdir(), "grid-matches-"));
+  t.after(() => rm(temporaryDirectory, { recursive: true, force: true }));
+  const path = join(temporaryDirectory, "matches.json");
+
+  assert.equal(await mergeProcessedMatches([], path), 0);
+  assert.deepEqual(JSON.parse(await readFile(path, "utf8")), []);
+  assert.equal(await mergeProcessedMatches([makeMatch()], path), 1);
+  assert.equal(await mergeProcessedMatches([], path), 1);
+});
+
+test("reparse can use a cached aggregate State file without other State payloads", async (t) => {
+  const seriesDirectory = await mkdtemp(join(tmpdir(), "grid-state-reparse-"));
+  t.after(() => rm(seriesDirectory, { recursive: true, force: true }));
+  const metadata = {
+    id: "series-1",
+    tournamentId: "tournament-1",
+    tournamentName: "LCK 2026",
+    files: [
+      { kind: "state", status: "ready", localName: "state-grid.json" },
+      { kind: "state", status: "ready", localName: "state-game-1.json" },
+    ],
+  };
+  await writeFile(join(seriesDirectory, "series.json"), JSON.stringify(metadata));
+  await writeFile(join(seriesDirectory, "state-grid.json"), JSON.stringify({ seriesState: {} }));
+
+  const parsed = await parseSeriesDirectory(seriesDirectory, metadata, { allowMissingFiles: true });
+  assert.equal(parsed.completed, false);
+  assert.match(parsed.reason, /did not contain seriesState\.games/);
 });

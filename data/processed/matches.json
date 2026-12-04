@@ -1,0 +1,1331 @@
+[
+  {
+    "id": "2883315-1",
+    "seriesId": "2883315",
+    "tournamentId": "827844",
+    "tournamentName": "LCK - LCK Cup 2026 (Group Stage: Alpha Group)",
+    "tournamentCategory": [
+      "LCK"
+    ],
+    "gameNumber": 1,
+    "date": "2026-01-14",
+    "patchVersion": "16.1",
+    "blueTeamName": "DN SOOPers",
+    "redTeamName": "KT Rolster",
+    "firstPickSide": "RED",
+    "firstPick": "후픽",
+    "winnerSide": "BLUE",
+    "winnerTeamName": "DN SOOPers",
+    "blueWin": true,
+    "actions": [
+      {
+        "sequenceNumber": 1,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "64a87acc-1566-3df6-ba47-c9847adb808d",
+        "championId": "64a87acc-1566-3df6-ba47-c9847adb808d",
+        "championName": "Neeko",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 2,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "fa136dcc-94b9-35e2-aaff-cc4c2c46f7a3",
+        "championId": "fa136dcc-94b9-35e2-aaff-cc4c2c46f7a3",
+        "championName": "Jayce",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 3,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "28c76f65-a320-3efc-8dbf-f5ccd8f30078",
+        "championId": "28c76f65-a320-3efc-8dbf-f5ccd8f30078",
+        "championName": "Vi",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 4,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "eaea6b00-a13f-3241-a356-04d7882fb128",
+        "championId": "eaea6b00-a13f-3241-a356-04d7882fb128",
+        "championName": "Azir",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 5,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "6b28be83-b1f2-3f1b-b887-85f87e172511",
+        "championId": "6b28be83-b1f2-3f1b-b887-85f87e172511",
+        "championName": "Sylas",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 6,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "8708d312-6987-35a9-90a5-db14b14babac",
+        "championId": "8708d312-6987-35a9-90a5-db14b14babac",
+        "championName": "Orianna",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 7,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "7aea6394-c423-3453-8f75-f556829d311f",
+        "championId": "7aea6394-c423-3453-8f75-f556829d311f",
+        "championName": "Malphite",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 8,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "7552f226-fa3b-3053-b692-0dcdd9c79cf4",
+        "championId": "7552f226-fa3b-3053-b692-0dcdd9c79cf4",
+        "championName": "Rumble",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 9,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "9530371e-3e7d-3e74-a17d-aa5ac56abf85",
+        "championId": "9530371e-3e7d-3e74-a17d-aa5ac56abf85",
+        "championName": "Wukong",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 10,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "2db51c3e-7bf3-3ea4-94bd-aac8567b0df9",
+        "championId": "2db51c3e-7bf3-3ea4-94bd-aac8567b0df9",
+        "championName": "Yunara",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 11,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "14fada26-63ec-357f-8bf6-e2993edca107",
+        "championId": "14fada26-63ec-357f-8bf6-e2993edca107",
+        "championName": "Taliyah",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 12,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "d50bfa6a-0179-375a-b583-e23a79a16908",
+        "championId": "d50bfa6a-0179-375a-b583-e23a79a16908",
+        "championName": "Ahri",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 13,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "6d94812f-ea1f-3460-80b7-c38518abb709",
+        "championId": "6d94812f-ea1f-3460-80b7-c38518abb709",
+        "championName": "Ambessa",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 14,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "31360e91-4470-348a-9a2b-ce10e9a107b1",
+        "championId": "31360e91-4470-348a-9a2b-ce10e9a107b1",
+        "championName": "Rakan",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 15,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "5fb5f03b-af85-31e8-a476-bf7f73a4819a",
+        "championId": "5fb5f03b-af85-31e8-a476-bf7f73a4819a",
+        "championName": "Nautilus",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 16,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "24553764-d70e-3d37-ab9b-51b37ff3e287",
+        "championId": "24553764-d70e-3d37-ab9b-51b37ff3e287",
+        "championName": "Aphelios",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 17,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "e7a28e21-1e51-3ff4-ae76-2e7dc7a69ace",
+        "championId": "e7a28e21-1e51-3ff4-ae76-2e7dc7a69ace",
+        "championName": "Corki",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 18,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "9104bd4f-7d7d-3895-8151-d3210b34e3d2",
+        "championId": "9104bd4f-7d7d-3895-8151-d3210b34e3d2",
+        "championName": "Alistar",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 19,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "40cc8559-a028-35a5-a6dd-5e48c4601d66",
+        "championId": "40cc8559-a028-35a5-a6dd-5e48c4601d66",
+        "championName": "K'Sante",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 20,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "e0e42b0a-7461-3143-b9a9-b70417c2384d",
+        "championId": "e0e42b0a-7461-3143-b9a9-b70417c2384d",
+        "championName": "Pantheon",
+        "lane": null
+      }
+    ],
+    "bans": [
+      {
+        "sequenceNumber": 1,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "64a87acc-1566-3df6-ba47-c9847adb808d",
+        "championId": "64a87acc-1566-3df6-ba47-c9847adb808d",
+        "championName": "Neeko",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 2,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "fa136dcc-94b9-35e2-aaff-cc4c2c46f7a3",
+        "championId": "fa136dcc-94b9-35e2-aaff-cc4c2c46f7a3",
+        "championName": "Jayce",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 3,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "28c76f65-a320-3efc-8dbf-f5ccd8f30078",
+        "championId": "28c76f65-a320-3efc-8dbf-f5ccd8f30078",
+        "championName": "Vi",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 4,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "eaea6b00-a13f-3241-a356-04d7882fb128",
+        "championId": "eaea6b00-a13f-3241-a356-04d7882fb128",
+        "championName": "Azir",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 5,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "6b28be83-b1f2-3f1b-b887-85f87e172511",
+        "championId": "6b28be83-b1f2-3f1b-b887-85f87e172511",
+        "championName": "Sylas",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 6,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "8708d312-6987-35a9-90a5-db14b14babac",
+        "championId": "8708d312-6987-35a9-90a5-db14b14babac",
+        "championName": "Orianna",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 13,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "6d94812f-ea1f-3460-80b7-c38518abb709",
+        "championId": "6d94812f-ea1f-3460-80b7-c38518abb709",
+        "championName": "Ambessa",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 14,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "31360e91-4470-348a-9a2b-ce10e9a107b1",
+        "championId": "31360e91-4470-348a-9a2b-ce10e9a107b1",
+        "championName": "Rakan",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 15,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "5fb5f03b-af85-31e8-a476-bf7f73a4819a",
+        "championId": "5fb5f03b-af85-31e8-a476-bf7f73a4819a",
+        "championName": "Nautilus",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 16,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "24553764-d70e-3d37-ab9b-51b37ff3e287",
+        "championId": "24553764-d70e-3d37-ab9b-51b37ff3e287",
+        "championName": "Aphelios",
+        "lane": null
+      }
+    ],
+    "picks": [
+      {
+        "sequenceNumber": 7,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "7aea6394-c423-3453-8f75-f556829d311f",
+        "championId": "7aea6394-c423-3453-8f75-f556829d311f",
+        "championName": "Malphite",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 8,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "7552f226-fa3b-3053-b692-0dcdd9c79cf4",
+        "championId": "7552f226-fa3b-3053-b692-0dcdd9c79cf4",
+        "championName": "Rumble",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 9,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "9530371e-3e7d-3e74-a17d-aa5ac56abf85",
+        "championId": "9530371e-3e7d-3e74-a17d-aa5ac56abf85",
+        "championName": "Wukong",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 10,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "2db51c3e-7bf3-3ea4-94bd-aac8567b0df9",
+        "championId": "2db51c3e-7bf3-3ea4-94bd-aac8567b0df9",
+        "championName": "Yunara",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 11,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "14fada26-63ec-357f-8bf6-e2993edca107",
+        "championId": "14fada26-63ec-357f-8bf6-e2993edca107",
+        "championName": "Taliyah",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 12,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "d50bfa6a-0179-375a-b583-e23a79a16908",
+        "championId": "d50bfa6a-0179-375a-b583-e23a79a16908",
+        "championName": "Ahri",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 17,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "e7a28e21-1e51-3ff4-ae76-2e7dc7a69ace",
+        "championId": "e7a28e21-1e51-3ff4-ae76-2e7dc7a69ace",
+        "championName": "Corki",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 18,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "9104bd4f-7d7d-3895-8151-d3210b34e3d2",
+        "championId": "9104bd4f-7d7d-3895-8151-d3210b34e3d2",
+        "championName": "Alistar",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 19,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "40cc8559-a028-35a5-a6dd-5e48c4601d66",
+        "championId": "40cc8559-a028-35a5-a6dd-5e48c4601d66",
+        "championName": "K'Sante",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 20,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "e0e42b0a-7461-3143-b9a9-b70417c2384d",
+        "championId": "e0e42b0a-7461-3143-b9a9-b70417c2384d",
+        "championName": "Pantheon",
+        "lane": null
+      }
+    ],
+    "replayFile": {
+      "fileId": "replay-riot-game-1",
+      "fileName": "replay_riot_2883315_1.rofl",
+      "seriesId": "2883315",
+      "gameNumber": 1
+    },
+    "warnings": [
+      "No position found for Malphite.",
+      "No position found for Rumble.",
+      "No position found for Wukong.",
+      "No position found for Yunara.",
+      "No position found for Taliyah.",
+      "No position found for Ahri.",
+      "No position found for Corki.",
+      "No position found for Alistar.",
+      "No position found for K'Sante.",
+      "No position found for Pantheon."
+    ]
+  },
+  {
+    "id": "2883315-2",
+    "seriesId": "2883315",
+    "tournamentId": "827844",
+    "tournamentName": "LCK - LCK Cup 2026 (Group Stage: Alpha Group)",
+    "tournamentCategory": [
+      "LCK"
+    ],
+    "gameNumber": 2,
+    "date": "2026-01-14",
+    "patchVersion": "16.1",
+    "blueTeamName": "DN SOOPers",
+    "redTeamName": "KT Rolster",
+    "firstPickSide": "RED",
+    "firstPick": "후픽",
+    "winnerSide": "RED",
+    "winnerTeamName": "KT Rolster",
+    "blueWin": false,
+    "actions": [
+      {
+        "sequenceNumber": 1,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "64a87acc-1566-3df6-ba47-c9847adb808d",
+        "championId": "64a87acc-1566-3df6-ba47-c9847adb808d",
+        "championName": "Neeko",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 2,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "fa136dcc-94b9-35e2-aaff-cc4c2c46f7a3",
+        "championId": "fa136dcc-94b9-35e2-aaff-cc4c2c46f7a3",
+        "championName": "Jayce",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 3,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "28c76f65-a320-3efc-8dbf-f5ccd8f30078",
+        "championId": "28c76f65-a320-3efc-8dbf-f5ccd8f30078",
+        "championName": "Vi",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 4,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "eaea6b00-a13f-3241-a356-04d7882fb128",
+        "championId": "eaea6b00-a13f-3241-a356-04d7882fb128",
+        "championName": "Azir",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 5,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "b51404e9-0865-3237-90a7-9d8747f6bf30",
+        "championId": "b51404e9-0865-3237-90a7-9d8747f6bf30",
+        "championName": "Cassiopeia",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 6,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "8708d312-6987-35a9-90a5-db14b14babac",
+        "championId": "8708d312-6987-35a9-90a5-db14b14babac",
+        "championName": "Orianna",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 7,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "642972b0-ab79-3cac-812a-29cfbdb6526a",
+        "championId": "642972b0-ab79-3cac-812a-29cfbdb6526a",
+        "championName": "Ryze",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 8,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "cdfefdba-3f62-3d3a-b20d-62e9d7a474e1",
+        "championId": "cdfefdba-3f62-3d3a-b20d-62e9d7a474e1",
+        "championName": "Ashe",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 9,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "682a5d5e-4e20-3f12-89c8-943f80995220",
+        "championId": "682a5d5e-4e20-3f12-89c8-943f80995220",
+        "championName": "Dr. Mundo",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 10,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "2318754b-1f27-3758-a5d7-d221fce0f02e",
+        "championId": "2318754b-1f27-3758-a5d7-d221fce0f02e",
+        "championName": "Lucian",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 11,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "787b7cb3-d9ef-3d55-91f6-7e076ba8b0c5",
+        "championId": "787b7cb3-d9ef-3d55-91f6-7e076ba8b0c5",
+        "championName": "Braum",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 12,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "39cd3cf0-4f19-3b16-a4fa-9b650bc71e9e",
+        "championId": "39cd3cf0-4f19-3b16-a4fa-9b650bc71e9e",
+        "championName": "Viktor",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 13,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "bbd16ab8-92ed-3f82-8748-b23c20eca335",
+        "championId": "bbd16ab8-92ed-3f82-8748-b23c20eca335",
+        "championName": "Jarvan IV",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 14,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "431d18c8-1aee-3d01-8b0a-8e46172e7761",
+        "championId": "431d18c8-1aee-3d01-8b0a-8e46172e7761",
+        "championName": "Renata Glasc",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 15,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "5179b7c8-f751-3f66-b40d-6671d54aab37",
+        "championId": "5179b7c8-f751-3f66-b40d-6671d54aab37",
+        "championName": "Nocturne",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 16,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "e5a58f35-4cf1-302e-85fc-e99e161c38ab",
+        "championId": "e5a58f35-4cf1-302e-85fc-e99e161c38ab",
+        "championName": "Lulu",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 17,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "2c0abcf2-b8df-3c44-a10e-b41cda08e460",
+        "championId": "2c0abcf2-b8df-3c44-a10e-b41cda08e460",
+        "championName": "Soraka",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 18,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "a6c6341f-f06c-3428-a0e3-797a0d0e2638",
+        "championId": "a6c6341f-f06c-3428-a0e3-797a0d0e2638",
+        "championName": "Renekton",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 19,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "6b28be83-b1f2-3f1b-b887-85f87e172511",
+        "championId": "6b28be83-b1f2-3f1b-b887-85f87e172511",
+        "championName": "Sylas",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 20,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "a88709a3-f874-36e6-acec-9cc31b318a50",
+        "championId": "a88709a3-f874-36e6-acec-9cc31b318a50",
+        "championName": "Sion",
+        "lane": null
+      }
+    ],
+    "bans": [
+      {
+        "sequenceNumber": 1,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "64a87acc-1566-3df6-ba47-c9847adb808d",
+        "championId": "64a87acc-1566-3df6-ba47-c9847adb808d",
+        "championName": "Neeko",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 2,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "fa136dcc-94b9-35e2-aaff-cc4c2c46f7a3",
+        "championId": "fa136dcc-94b9-35e2-aaff-cc4c2c46f7a3",
+        "championName": "Jayce",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 3,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "28c76f65-a320-3efc-8dbf-f5ccd8f30078",
+        "championId": "28c76f65-a320-3efc-8dbf-f5ccd8f30078",
+        "championName": "Vi",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 4,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "eaea6b00-a13f-3241-a356-04d7882fb128",
+        "championId": "eaea6b00-a13f-3241-a356-04d7882fb128",
+        "championName": "Azir",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 5,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "b51404e9-0865-3237-90a7-9d8747f6bf30",
+        "championId": "b51404e9-0865-3237-90a7-9d8747f6bf30",
+        "championName": "Cassiopeia",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 6,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "8708d312-6987-35a9-90a5-db14b14babac",
+        "championId": "8708d312-6987-35a9-90a5-db14b14babac",
+        "championName": "Orianna",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 13,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "bbd16ab8-92ed-3f82-8748-b23c20eca335",
+        "championId": "bbd16ab8-92ed-3f82-8748-b23c20eca335",
+        "championName": "Jarvan IV",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 14,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "431d18c8-1aee-3d01-8b0a-8e46172e7761",
+        "championId": "431d18c8-1aee-3d01-8b0a-8e46172e7761",
+        "championName": "Renata Glasc",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 15,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "5179b7c8-f751-3f66-b40d-6671d54aab37",
+        "championId": "5179b7c8-f751-3f66-b40d-6671d54aab37",
+        "championName": "Nocturne",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 16,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "e5a58f35-4cf1-302e-85fc-e99e161c38ab",
+        "championId": "e5a58f35-4cf1-302e-85fc-e99e161c38ab",
+        "championName": "Lulu",
+        "lane": null
+      }
+    ],
+    "picks": [
+      {
+        "sequenceNumber": 7,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "642972b0-ab79-3cac-812a-29cfbdb6526a",
+        "championId": "642972b0-ab79-3cac-812a-29cfbdb6526a",
+        "championName": "Ryze",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 8,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "cdfefdba-3f62-3d3a-b20d-62e9d7a474e1",
+        "championId": "cdfefdba-3f62-3d3a-b20d-62e9d7a474e1",
+        "championName": "Ashe",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 9,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "682a5d5e-4e20-3f12-89c8-943f80995220",
+        "championId": "682a5d5e-4e20-3f12-89c8-943f80995220",
+        "championName": "Dr. Mundo",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 10,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "2318754b-1f27-3758-a5d7-d221fce0f02e",
+        "championId": "2318754b-1f27-3758-a5d7-d221fce0f02e",
+        "championName": "Lucian",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 11,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "787b7cb3-d9ef-3d55-91f6-7e076ba8b0c5",
+        "championId": "787b7cb3-d9ef-3d55-91f6-7e076ba8b0c5",
+        "championName": "Braum",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 12,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "39cd3cf0-4f19-3b16-a4fa-9b650bc71e9e",
+        "championId": "39cd3cf0-4f19-3b16-a4fa-9b650bc71e9e",
+        "championName": "Viktor",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 17,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "2c0abcf2-b8df-3c44-a10e-b41cda08e460",
+        "championId": "2c0abcf2-b8df-3c44-a10e-b41cda08e460",
+        "championName": "Soraka",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 18,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "a6c6341f-f06c-3428-a0e3-797a0d0e2638",
+        "championId": "a6c6341f-f06c-3428-a0e3-797a0d0e2638",
+        "championName": "Renekton",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 19,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "6b28be83-b1f2-3f1b-b887-85f87e172511",
+        "championId": "6b28be83-b1f2-3f1b-b887-85f87e172511",
+        "championName": "Sylas",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 20,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "a88709a3-f874-36e6-acec-9cc31b318a50",
+        "championId": "a88709a3-f874-36e6-acec-9cc31b318a50",
+        "championName": "Sion",
+        "lane": null
+      }
+    ],
+    "replayFile": {
+      "fileId": "replay-riot-game-2",
+      "fileName": "replay_riot_2883315_2.rofl",
+      "seriesId": "2883315",
+      "gameNumber": 2
+    },
+    "warnings": [
+      "No position found for Ryze.",
+      "No position found for Ashe.",
+      "No position found for Dr. Mundo.",
+      "No position found for Lucian.",
+      "No position found for Braum.",
+      "No position found for Viktor.",
+      "No position found for Soraka.",
+      "No position found for Renekton.",
+      "No position found for Sylas.",
+      "No position found for Sion."
+    ]
+  },
+  {
+    "id": "2883315-3",
+    "seriesId": "2883315",
+    "tournamentId": "827844",
+    "tournamentName": "LCK - LCK Cup 2026 (Group Stage: Alpha Group)",
+    "tournamentCategory": [
+      "LCK"
+    ],
+    "gameNumber": 3,
+    "date": "2026-01-14",
+    "patchVersion": "16.1",
+    "blueTeamName": "KT Rolster",
+    "redTeamName": "DN SOOPers",
+    "firstPickSide": "RED",
+    "firstPick": "후픽",
+    "winnerSide": "BLUE",
+    "winnerTeamName": "KT Rolster",
+    "blueWin": true,
+    "actions": [
+      {
+        "sequenceNumber": 1,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "1e6bddd1-a107-3db2-a589-5bec2044b11c",
+        "championId": "1e6bddd1-a107-3db2-a589-5bec2044b11c",
+        "championName": "Poppy",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 2,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "28c76f65-a320-3efc-8dbf-f5ccd8f30078",
+        "championId": "28c76f65-a320-3efc-8dbf-f5ccd8f30078",
+        "championName": "Vi",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 3,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "fa136dcc-94b9-35e2-aaff-cc4c2c46f7a3",
+        "championId": "fa136dcc-94b9-35e2-aaff-cc4c2c46f7a3",
+        "championName": "Jayce",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 4,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "64a87acc-1566-3df6-ba47-c9847adb808d",
+        "championId": "64a87acc-1566-3df6-ba47-c9847adb808d",
+        "championName": "Neeko",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 5,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "eaea6b00-a13f-3241-a356-04d7882fb128",
+        "championId": "eaea6b00-a13f-3241-a356-04d7882fb128",
+        "championName": "Azir",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 6,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "8708d312-6987-35a9-90a5-db14b14babac",
+        "championId": "8708d312-6987-35a9-90a5-db14b14babac",
+        "championName": "Orianna",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 7,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "6d94812f-ea1f-3460-80b7-c38518abb709",
+        "championId": "6d94812f-ea1f-3460-80b7-c38518abb709",
+        "championName": "Ambessa",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 8,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "24553764-d70e-3d37-ab9b-51b37ff3e287",
+        "championId": "24553764-d70e-3d37-ab9b-51b37ff3e287",
+        "championName": "Aphelios",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 9,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "bbd16ab8-92ed-3f82-8748-b23c20eca335",
+        "championId": "bbd16ab8-92ed-3f82-8748-b23c20eca335",
+        "championName": "Jarvan IV",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 10,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "5179b7c8-f751-3f66-b40d-6671d54aab37",
+        "championId": "5179b7c8-f751-3f66-b40d-6671d54aab37",
+        "championName": "Nocturne",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 11,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "b4221d04-e00b-3e8a-8a6b-2d7cecc54ef7",
+        "championId": "b4221d04-e00b-3e8a-8a6b-2d7cecc54ef7",
+        "championName": "Ziggs",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 12,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "8df23a54-cc3b-3df9-9801-6b6d30a02cc0",
+        "championId": "8df23a54-cc3b-3df9-9801-6b6d30a02cc0",
+        "championName": "Thresh",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 13,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "5fb5f03b-af85-31e8-a476-bf7f73a4819a",
+        "championId": "5fb5f03b-af85-31e8-a476-bf7f73a4819a",
+        "championName": "Nautilus",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 14,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "a493c24b-17f8-34e5-ba90-0bdb40523099",
+        "championId": "a493c24b-17f8-34e5-ba90-0bdb40523099",
+        "championName": "Akali",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 15,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "3f8c659e-ac1f-3a2e-877d-3af99bbc027b",
+        "championId": "3f8c659e-ac1f-3a2e-877d-3af99bbc027b",
+        "championName": "Leona",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 16,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "e1b040d3-fb07-3de5-9482-b88ab576c66b",
+        "championId": "e1b040d3-fb07-3de5-9482-b88ab576c66b",
+        "championName": "Mel",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 17,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "237ede92-5491-399c-850f-a71fde27a280",
+        "championId": "237ede92-5491-399c-850f-a71fde27a280",
+        "championName": "Rek'Sai",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 18,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "2bf2eedb-58ef-39d3-8be6-88508b55ffc3",
+        "championId": "2bf2eedb-58ef-39d3-8be6-88508b55ffc3",
+        "championName": "Aurora",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 19,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "f5848d60-ffbf-3c51-93ec-797142690b59",
+        "championId": "f5848d60-ffbf-3c51-93ec-797142690b59",
+        "championName": "Rell",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 20,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "283723cf-9b0c-3c82-baec-4a2847314e8c",
+        "championId": "283723cf-9b0c-3c82-baec-4a2847314e8c",
+        "championName": "Zoe",
+        "lane": null
+      }
+    ],
+    "bans": [
+      {
+        "sequenceNumber": 1,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "1e6bddd1-a107-3db2-a589-5bec2044b11c",
+        "championId": "1e6bddd1-a107-3db2-a589-5bec2044b11c",
+        "championName": "Poppy",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 2,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "28c76f65-a320-3efc-8dbf-f5ccd8f30078",
+        "championId": "28c76f65-a320-3efc-8dbf-f5ccd8f30078",
+        "championName": "Vi",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 3,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "fa136dcc-94b9-35e2-aaff-cc4c2c46f7a3",
+        "championId": "fa136dcc-94b9-35e2-aaff-cc4c2c46f7a3",
+        "championName": "Jayce",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 4,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "64a87acc-1566-3df6-ba47-c9847adb808d",
+        "championId": "64a87acc-1566-3df6-ba47-c9847adb808d",
+        "championName": "Neeko",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 5,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "eaea6b00-a13f-3241-a356-04d7882fb128",
+        "championId": "eaea6b00-a13f-3241-a356-04d7882fb128",
+        "championName": "Azir",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 6,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "8708d312-6987-35a9-90a5-db14b14babac",
+        "championId": "8708d312-6987-35a9-90a5-db14b14babac",
+        "championName": "Orianna",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 13,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "5fb5f03b-af85-31e8-a476-bf7f73a4819a",
+        "championId": "5fb5f03b-af85-31e8-a476-bf7f73a4819a",
+        "championName": "Nautilus",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 14,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "a493c24b-17f8-34e5-ba90-0bdb40523099",
+        "championId": "a493c24b-17f8-34e5-ba90-0bdb40523099",
+        "championName": "Akali",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 15,
+        "kind": "BAN",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "3f8c659e-ac1f-3a2e-877d-3af99bbc027b",
+        "championId": "3f8c659e-ac1f-3a2e-877d-3af99bbc027b",
+        "championName": "Leona",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 16,
+        "kind": "BAN",
+        "side": "RED",
+        "team": "RED",
+        "id": "e1b040d3-fb07-3de5-9482-b88ab576c66b",
+        "championId": "e1b040d3-fb07-3de5-9482-b88ab576c66b",
+        "championName": "Mel",
+        "lane": null
+      }
+    ],
+    "picks": [
+      {
+        "sequenceNumber": 7,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "6d94812f-ea1f-3460-80b7-c38518abb709",
+        "championId": "6d94812f-ea1f-3460-80b7-c38518abb709",
+        "championName": "Ambessa",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 8,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "24553764-d70e-3d37-ab9b-51b37ff3e287",
+        "championId": "24553764-d70e-3d37-ab9b-51b37ff3e287",
+        "championName": "Aphelios",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 9,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "bbd16ab8-92ed-3f82-8748-b23c20eca335",
+        "championId": "bbd16ab8-92ed-3f82-8748-b23c20eca335",
+        "championName": "Jarvan IV",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 10,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "5179b7c8-f751-3f66-b40d-6671d54aab37",
+        "championId": "5179b7c8-f751-3f66-b40d-6671d54aab37",
+        "championName": "Nocturne",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 11,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "b4221d04-e00b-3e8a-8a6b-2d7cecc54ef7",
+        "championId": "b4221d04-e00b-3e8a-8a6b-2d7cecc54ef7",
+        "championName": "Ziggs",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 12,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "8df23a54-cc3b-3df9-9801-6b6d30a02cc0",
+        "championId": "8df23a54-cc3b-3df9-9801-6b6d30a02cc0",
+        "championName": "Thresh",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 17,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "237ede92-5491-399c-850f-a71fde27a280",
+        "championId": "237ede92-5491-399c-850f-a71fde27a280",
+        "championName": "Rek'Sai",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 18,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "2bf2eedb-58ef-39d3-8be6-88508b55ffc3",
+        "championId": "2bf2eedb-58ef-39d3-8be6-88508b55ffc3",
+        "championName": "Aurora",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 19,
+        "kind": "PICK",
+        "side": "RED",
+        "team": "RED",
+        "id": "f5848d60-ffbf-3c51-93ec-797142690b59",
+        "championId": "f5848d60-ffbf-3c51-93ec-797142690b59",
+        "championName": "Rell",
+        "lane": null
+      },
+      {
+        "sequenceNumber": 20,
+        "kind": "PICK",
+        "side": "BLUE",
+        "team": "BLUE",
+        "id": "283723cf-9b0c-3c82-baec-4a2847314e8c",
+        "championId": "283723cf-9b0c-3c82-baec-4a2847314e8c",
+        "championName": "Zoe",
+        "lane": null
+      }
+    ],
+    "replayFile": {
+      "fileId": "replay-riot-game-3",
+      "fileName": "replay_riot_2883315_3.rofl",
+      "seriesId": "2883315",
+      "gameNumber": 3
+    },
+    "warnings": [
+      "No position found for Ambessa.",
+      "No position found for Aphelios.",
+      "No position found for Jarvan IV.",
+      "No position found for Nocturne.",
+      "No position found for Ziggs.",
+      "No position found for Thresh.",
+      "No position found for Rek'Sai.",
+      "No position found for Aurora.",
+      "No position found for Rell.",
+      "No position found for Zoe."
+    ]
+  }
+]

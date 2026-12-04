@@ -1,7 +1,7 @@
 import { inflateRawSync } from "node:zlib";
-import { readFile, stat } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { MATCHES_PATH } from "./config.js";
+import { MATCHES_PATH, RAW_DIR } from "./config.js";
 import { writeJsonAtomically } from "./collector.js";
 
 const MAX_ZIP_ENTRIES = 1000;
@@ -318,7 +318,7 @@ export function parseSeriesState(rawValue, metadata = {}) {
   return { completed: true, matches };
 }
 
-export async function parseSeriesDirectory(seriesDir, metadata) {
+export async function parseSeriesDirectory(seriesDir, metadata, { allowMissingFiles = false } = {}) {
   const details = JSON.parse(await readFile(join(seriesDir, "series.json"), "utf8"));
   const stateFiles = (details.files || []).filter((file) => file.kind === "state" && file.status === "ready");
   if (!stateFiles.length) {
@@ -327,7 +327,11 @@ export async function parseSeriesDirectory(seriesDir, metadata) {
 
   const documents = [];
   for (const file of stateFiles) {
-    documents.push(...await stateDocumentsFromFile(join(seriesDir, file.localName)));
+    try {
+      documents.push(...await stateDocumentsFromFile(join(seriesDir, file.localName)));
+    } catch (error) {
+      if (!allowMissingFiles || error.code !== "ENOENT") throw error;
+    }
   }
   const rawState = documents.flatMap((document) => statesFromValue(document));
   if (!rawState.length) {
@@ -343,12 +347,52 @@ export async function parseSeriesDirectory(seriesDir, metadata) {
   });
 }
 
-export async function mergeProcessedMatches(newMatches) {
+export async function listRawSeries() {
+  let tournamentDirectories;
+  try {
+    tournamentDirectories = await readdir(RAW_DIR, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  }
+
+  const seriesEntries = [];
+  for (const tournamentDirectory of tournamentDirectories.filter((entry) => entry.isDirectory())) {
+    const tournamentPath = join(RAW_DIR, tournamentDirectory.name);
+    const seriesDirectories = await readdir(tournamentPath, { withFileTypes: true });
+    for (const seriesDirectory of seriesDirectories.filter((entry) => entry.isDirectory())) {
+      const seriesDir = join(tournamentPath, seriesDirectory.name);
+      let details;
+      try {
+        details = JSON.parse(await readFile(join(seriesDir, "series.json"), "utf8"));
+      } catch (error) {
+        if (error.code === "ENOENT") continue;
+        throw new Error(`Could not read cached GRID series metadata at ${seriesDir}.`, { cause: error });
+      }
+      if (!details || typeof details.id !== "string" || typeof details.tournamentId !== "string") {
+        throw new Error(`Cached GRID series metadata is invalid at ${seriesDir}.`);
+      }
+      seriesEntries.push({
+        seriesDir,
+        series: {
+          ...details,
+          id: details.id,
+          tournamentId: details.tournamentId,
+          tournamentName: details.tournamentName || "",
+          tournamentCategories: Array.isArray(details.tournamentCategories) ? details.tournamentCategories : [],
+        },
+      });
+    }
+  }
+  return seriesEntries;
+}
+
+export async function mergeProcessedMatches(newMatches, path = MATCHES_PATH) {
   let current = [];
   try {
-    const parsed = JSON.parse(await readFile(MATCHES_PATH, "utf8"));
+    const parsed = JSON.parse(await readFile(path, "utf8"));
     current = Array.isArray(parsed) ? parsed : parsed.matches;
-    if (!Array.isArray(current)) throw new Error("data/processed/matches.json must contain a matches array.");
+    if (!Array.isArray(current)) throw new Error(`${path} must contain a matches array.`);
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
@@ -360,7 +404,7 @@ export async function mergeProcessedMatches(newMatches) {
     || String(left.tournamentName || "").localeCompare(String(right.tournamentName || ""))
     || String(left.gameNumber || "").localeCompare(String(right.gameNumber || "")),
   );
-  await writeJsonAtomically(MATCHES_PATH, merged);
+  await writeJsonAtomically(path, merged);
   return merged.length;
 }
 

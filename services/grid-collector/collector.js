@@ -393,7 +393,12 @@ export async function downloadFile(url, destination, config) {
   throw new Error(`GRID file download failed after retries: ${lastError?.message || "network error"}`, { cause: lastError });
 }
 
-export async function collectSeriesFiles(series, config) {
+export async function collectSeriesFiles(series, config, {
+  downloadKinds = ["state", "events"],
+  downloadFileIds = null,
+} = {}) {
+  const requestedKinds = new Set(downloadKinds);
+  const requestedFileIds = downloadFileIds ? new Set(downloadFileIds.map(String)) : null;
   const safeTournamentId = safePathSegment(series.tournamentId);
   const safeSeriesId = safePathSegment(series.id);
   const seriesDir = resolve(RAW_DIR, safeTournamentId, safeSeriesId);
@@ -450,7 +455,8 @@ export async function collectSeriesFiles(series, config) {
   });
 
   for (const file of relevant) {
-    if (file.status !== "ready" || file.kind === "replay") continue;
+    if (file.status !== "ready" || !requestedKinds.has(file.kind)
+      || (requestedFileIds && !requestedFileIds.has(file.fileId))) continue;
     if (!file.fullURL) throw new Error(`GRID file ${file.fileName} is ready but has no fullURL.`);
     const destination = join(seriesDir, file.localName);
     let existing;
@@ -464,7 +470,9 @@ export async function collectSeriesFiles(series, config) {
   }
 
   const stateFiles = relevant.filter((file) => file.kind === "state");
-  const pendingFiles = relevant.filter((file) => file.kind !== "replay" && file.status !== "ready");
+  const pendingFiles = relevant.filter((file) => requestedKinds.has(file.kind)
+    && (!requestedFileIds || requestedFileIds.has(file.fileId))
+    && file.status !== "ready");
   return {
     seriesDir,
     relevantFiles: relevant.length,

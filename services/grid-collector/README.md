@@ -14,6 +14,7 @@ From the collector directory:
 ```powershell
 npm run backfill
 npm run verify
+npm run reparse
 npm run daily
 npm test
 ```
@@ -23,6 +24,7 @@ Or from the repository root:
 ```powershell
 node .\services\grid-collector\main.js --backfill
 node .\services\grid-collector\main.js --verify
+node .\services\grid-collector\main.js --reparse
 node .\services\grid-collector\main.js --daily
 node .\services\grid-collector\main.js --discover-tournaments
 ```
@@ -67,6 +69,12 @@ child tournaments, and future scheduled series are skipped.
   in `data/state/collected_series.json`. Completed IDs are skipped on later
   backfills; files that are not ready or series without final winners remain
   eligible for a later retry.
+- `--reparse` walks cached `data/raw/{tournament_id}/{series_id}/series.json`
+  metadata, parses local State files, and fetches the aggregate `state-grid`
+  file when available. It fetches other State files only if the aggregate does
+  not contain complete game data; it never fetches Events or `.rofl` payloads.
+  It rebuilds/merges `matches.json` independently of `collected_series.json`,
+  so previously collected IDs can recover a missing processed output.
 - HTTP 401/403 responses are treated as no-license skips, not transient
   failures; the series IDs and response status are persisted separately from
   completed collection state.

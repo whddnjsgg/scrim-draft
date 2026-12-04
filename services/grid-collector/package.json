@@ -9,6 +9,7 @@
   "scripts": {
     "backfill": "node main.js --backfill",
     "daily": "node main.js --daily",
+    "reparse": "node main.js --reparse",
     "discover": "node main.js --discover-tournaments",
     "verify": "node main.js --verify",
     "test": "node --test"

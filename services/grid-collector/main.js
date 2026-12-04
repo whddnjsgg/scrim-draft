@@ -16,7 +16,12 @@ import {
   saveCollectedSeries,
   saveNoLicenseSeries,
 } from "./collector.js";
-import { loadProcessedSeriesIds, mergeProcessedMatches, parseSeriesDirectory } from "./parser.js";
+import {
+  listRawSeries,
+  loadProcessedSeriesIds,
+  mergeProcessedMatches,
+  parseSeriesDirectory,
+} from "./parser.js";
 import { verifyProcessedData } from "./verify.js";
 
 function usage() {
@@ -25,6 +30,7 @@ function usage() {
     "",
     "  node main.js --backfill             Discover target tournaments and collect completed series",
     "  node main.js --daily                Collect uncaptured series scheduled in the last three days",
+    "  node main.js --reparse              Reparse cached series; fetch missing State files only",
     "  node main.js --discover-tournaments Refresh the 2026 target tournament cache only",
     "  node main.js --verify               Summarize and validate processed matches",
     "",
@@ -133,14 +139,99 @@ async function collectMatches(config, { daily = false } = {}) {
 
   const action = daily ? "Daily sync" : "Backfill";
   console.log(`\n${action} finished: ${processed} series collected, ${skipped} pending, ${failed} failed.`);
+  const totalGames = await mergeProcessedMatches([]);
+  console.log(`Processed output contains ${totalGames} game(s).`);
   console.log(`Matches: ${PROCESSED_DIR}\\matches.json`);
   console.log(`State: ${COLLECTED_SERIES_PATH}`);
   if (failed) process.exitCode = 1;
 }
 
+async function reparse(config) {
+  const rawSeries = await listRawSeries();
+  const noLicenseSeries = await loadNoLicenseSeries();
+  const matches = [];
+  let parsedSeries = 0;
+  let skipped = 0;
+  let failed = 0;
+
+  for (const [index, entry] of rawSeries.entries()) {
+    const { series, seriesDir } = entry;
+    const label = `${series.tournamentName || "Unknown tournament"} / ${series.id}`;
+    try {
+      let parsed;
+      try {
+        parsed = await parseSeriesDirectory(seriesDir, series);
+      } catch (error) {
+        if (error.code !== "ENOENT") throw error;
+      }
+
+      if (!parsed?.completed && noLicenseSeries.has(series.id)) {
+        console.warn(`[Skipped - No License] ${label} (cached HTTP ${noLicenseSeries.get(series.id).httpStatus})`);
+        skipped += 1;
+        continue;
+      }
+
+      if (!parsed?.completed) {
+        const primaryState = (series.files || []).find((file) =>
+          file.kind === "state" && (file.fileId || file.id) === "state-grid");
+        const primaryFileIds = primaryState ? [primaryState.fileId || primaryState.id] : null;
+        const downloads = await collectSeriesFiles(series, config, {
+          downloadKinds: ["state"],
+          downloadFileIds: primaryFileIds,
+        });
+        if (!downloads.readyStateFiles || downloads.pendingFiles) {
+          console.log(`[${index + 1}/${rawSeries.length}] Waiting for State JSON: ${label}`);
+          skipped += 1;
+          continue;
+        }
+        parsed = await parseSeriesDirectory(seriesDir, series, { allowMissingFiles: Boolean(primaryFileIds) });
+        if (!parsed.completed && primaryFileIds) {
+          const allStateFiles = await collectSeriesFiles(series, config, { downloadKinds: ["state"] });
+          if (allStateFiles.pendingFiles) {
+            console.log(`[${index + 1}/${rawSeries.length}] Waiting for State JSON: ${label}`);
+            skipped += 1;
+            continue;
+          }
+          parsed = await parseSeriesDirectory(seriesDir, series);
+        }
+      }
+
+      if (!parsed.completed) {
+        console.log(`[${index + 1}/${rawSeries.length}] Not complete: ${label} (${parsed.reason})`);
+        skipped += 1;
+        continue;
+      }
+      matches.push(...parsed.matches);
+      parsedSeries += 1;
+      console.log(`[${index + 1}/${rawSeries.length}] Reparsed ${parsed.matches.length} game(s): ${label}`);
+    } catch (error) {
+      if (error instanceof GridNoLicenseError) {
+        noLicenseSeries.set(series.id, {
+          tournamentId: series.tournamentId,
+          tournamentName: series.tournamentName,
+          httpStatus: error.status,
+          skippedAt: new Date().toISOString(),
+        });
+        await saveNoLicenseSeries(noLicenseSeries);
+        skipped += 1;
+        console.warn(`[Skipped - No License] ${label} (HTTP ${error.status})`);
+        continue;
+      }
+      failed += 1;
+      console.error(`[${index + 1}/${rawSeries.length}] Failed to reparse ${label}: ${error.message}`);
+    }
+  }
+
+  const totalGames = await mergeProcessedMatches(matches);
+  console.log(`\nReparse finished: ${parsedSeries} series, ${matches.length} games parsed, ${skipped} skipped, ${failed} failed.`);
+  console.log(`Processed output contains ${totalGames} game(s): ${PROCESSED_DIR}\\matches.json`);
+  if (!rawSeries.length) console.warn("No cached raw series metadata was found; matches.json has been initialized.");
+  if (failed) process.exitCode = 1;
+}
+
 async function main() {
   const args = new Set(process.argv.slice(2));
-  const commandArgs = new Set(["--backfill", "--daily", "--discover-tournaments", "--verify"]);
+  const commandArgs = new Set(["--backfill", "--daily", "--reparse", "--discover-tournaments", "--verify"]);
   const allowedArgs = new Set(["--help", "-h", ...commandArgs]);
   const unknownArgs = [...args].filter((argument) => !allowedArgs.has(argument));
   if (unknownArgs.length) throw new Error(`Unknown option(s): ${unknownArgs.join(", ")}`);
@@ -149,7 +240,7 @@ async function main() {
     return;
   }
   if (!args.has("--backfill") && !args.has("--daily")
-    && !args.has("--discover-tournaments") && !args.has("--verify")) {
+    && !args.has("--reparse") && !args.has("--discover-tournaments") && !args.has("--verify")) {
     usage();
     process.exitCode = 2;
     return;
@@ -157,7 +248,7 @@ async function main() {
 
   const selectedCommands = [...args].filter((argument) => commandArgs.has(argument));
   if (selectedCommands.length !== 1) {
-    throw new Error("Choose exactly one command: --backfill, --daily, --discover-tournaments, or --verify.");
+    throw new Error("Choose exactly one command: --backfill, --daily, --reparse, --discover-tournaments, or --verify.");
   }
   if (args.has("--verify")) {
     await verifyProcessedData();
@@ -176,8 +267,15 @@ async function main() {
     console.log(`\nSaved ${tournaments.length} tournaments to data/processed/tournaments_2026.json`);
     return;
   }
+  if (args.has("--reparse")) {
+    await mkdir(PROCESSED_DIR, { recursive: true });
+    await mergeProcessedMatches([]);
+    await reparse(config);
+    return;
+  }
   if (args.has("--backfill") || args.has("--daily")) {
     await mkdir(PROCESSED_DIR, { recursive: true });
+    await mergeProcessedMatches([]);
     await collectMatches(config, { daily: args.has("--daily") });
   }
 }
