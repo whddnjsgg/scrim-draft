@@ -37,6 +37,12 @@ to the `tournamentIds` array in that config.
 series scheduled within the configured recent window (three days by default).
 Already processed series IDs are read from both the ignored local state file
 and `data/processed/matches.json`, so scheduled GitHub runs remain incremental.
+Series returning HTTP 401/403 are recorded in the ignored
+`data/state/no_license_series.json`; later runs skip their file-list/download
+requests and report `[Skipped - No License]`. The GitHub Actions workflow
+restores and saves this small state file using the Actions cache.
+If access is later granted, remove the local state entry; to reset the Actions
+cache, increment its `grid-no-license-v1` key prefix in the workflow.
 The daily workflow runs at 22:00 KST (13:00 UTC) and requires the repository
 Actions secret `GRID_API_KEY`.
 
@@ -52,18 +58,30 @@ child tournaments, and future scheduled series are skipped.
 - Parsed completed games are merged by series/game ID into
   `data/processed/matches.json`. The parser reads State JSON, JSONL, and ZIP
   entries without extracting archive paths to disk. Draft order, teams, patch,
-  dates, winners, and available pick positions come from State JSON; Events
-  files are retained raw for downstream enrichment.
+  dates, winners, and available pick positions come from State JSON. Ready
+  `.rofl` file metadata is stored per game, but the replay itself is not
+  downloaded to `data/raw/` because those files can be large. File IDs and
+  names are stored without GRID URLs or credentials; Events files are retained
+  raw for downstream enrichment.
 - Only series whose State data has a winner for every game are marked complete
   in `data/state/collected_series.json`. Completed IDs are skipped on later
   backfills; files that are not ready or series without final winners remain
   eligible for a later retry.
+- HTTP 401/403 responses are treated as no-license skips, not transient
+  failures; the series IDs and response status are persisted separately from
+  completed collection state.
 
 Raw and state directories are git-ignored and blocked by the local static app
 server. The app fetches `data/processed/matches.json` as a read-only official
 match archive; if the file is absent or invalid, its existing archive remains
-available. GRID credentials are never included in the browser app. The
-collector has no access to browser localStorage or Google Sheets.
+available. Its per-game replay link calls the authenticated
+`/api/download-replay` Pages Function, which verifies that the file is ready
+and streams it without buffering or exposing the GRID URL/key. Configure
+`GRID_API_KEY` as a Cloudflare Pages Function secret for deployed downloads;
+the root `.env` is used only by the local collector and is never included in
+the browser app. The collector has no access to browser localStorage or Google
+Sheets. The repository's static `start-local.ps1` preview does not run Pages
+Functions, so replay downloads require the deployed Pages Function runtime.
 
 After an initial backfill, run `npm run verify` (or
 `node .\services\grid-collector\main.js --verify`) to report series/game

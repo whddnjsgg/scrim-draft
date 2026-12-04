@@ -24,6 +24,17 @@ jobs:
         with:
           node-version: 20
 
+      - name: Prepare collector state directory
+        run: mkdir -p data/state
+
+      - name: Restore no-license series state
+        uses: actions/cache@v4
+        with:
+          path: data/state/no_license_series.json
+          key: grid-no-license-v1-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            grid-no-license-v1-${{ runner.os }}-
+
       - name: Collect recent GRID matches
         run: node services/grid-collector/main.js --daily
 

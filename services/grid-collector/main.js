@@ -9,9 +9,12 @@ import {
   collectSeriesFiles,
   discoverTargetTournaments,
   fetchSeriesForTournament,
+  GridNoLicenseError,
   isWithinDailyWindow,
   loadCollectedSeries,
+  loadNoLicenseSeries,
   saveCollectedSeries,
+  saveNoLicenseSeries,
 } from "./collector.js";
 import { loadProcessedSeriesIds, mergeProcessedMatches, parseSeriesDirectory } from "./parser.js";
 import { verifyProcessedData } from "./verify.js";
@@ -55,6 +58,8 @@ async function collectMatches(config, { daily = false } = {}) {
 
   const collectedIds = await loadCollectedSeries();
   for (const id of await loadProcessedSeriesIds()) collectedIds.add(id);
+  const noLicenseSeries = await loadNoLicenseSeries();
+  for (const id of noLicenseSeries.keys()) collectedIds.add(id);
   const seriesById = new Map();
   for (const tournament of tournaments) {
     const series = await fetchSeriesForTournament(tournament, config);
@@ -108,6 +113,19 @@ async function collectMatches(config, { daily = false } = {}) {
         for (const warning of match.warnings) console.warn(`  ${match.id}: ${warning}`);
       }
     } catch (error) {
+      if (error instanceof GridNoLicenseError) {
+        noLicenseSeries.set(series.id, {
+          tournamentId: series.tournamentId,
+          tournamentName: series.tournamentName,
+          httpStatus: error.status,
+          skippedAt: new Date().toISOString(),
+        });
+        collectedIds.add(series.id);
+        await saveNoLicenseSeries(noLicenseSeries);
+        skipped += 1;
+        console.warn(`[Skipped - No License] ${label} (HTTP ${error.status})`);
+        continue;
+      }
       failed += 1;
       console.error(`[${index + 1}/${candidates.length}] Failed ${label}: ${error.message}`);
     }

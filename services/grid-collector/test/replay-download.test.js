@@ -1,0 +1,121 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { webcrypto } from "node:crypto";
+import { onRequestGet } from "../../../functions/api/download-replay.js";
+
+const SESSION_SECRET = "test-session-secret-with-at-least-32-bytes";
+const GRID_API_KEY = "test-grid-api-key";
+
+function base64Url(value) {
+  return Buffer.from(value).toString("base64url");
+}
+
+async function sessionCookie() {
+  const header = base64Url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+  const payload = base64Url(JSON.stringify({
+    email: "whddnjsgg@gmail.com",
+    exp: Math.floor(Date.now() / 1000) + 60,
+  }));
+  const signingInput = `${header}.${payload}`;
+  const key = await webcrypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(SESSION_SECRET),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await webcrypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(signingInput),
+  );
+  return `scrimlab_session=${signingInput}.${Buffer.from(signature).toString("base64url")}`;
+}
+
+test("replay endpoint authenticates, validates listed ready ROFL and streams with safe redirect", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const requestUrl = new URL(String(input));
+    const headers = new Headers(init.headers);
+    calls.push({ url: requestUrl, headers });
+    if (requestUrl.pathname.endsWith("/file-download/list/series-1")) {
+      return new Response(JSON.stringify({
+        files: [{
+          id: "replay-riot-game-1",
+          fileName: "replay_riot_series-1_1.rofl",
+          status: "ready",
+          fullURL: "https://api.grid.gg/file-download/replay-1",
+        }],
+      }), { headers: { "content-type": "application/json" } });
+    }
+    if (requestUrl.hostname === "api.grid.gg") {
+      return new Response(null, { status: 302, headers: { location: "https://cdn.example/replay.rofl" } });
+    }
+    return new Response("replay bytes");
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const request = new Request(
+    "https://scrim.example/api/download-replay?seriesId=series-1&fileId=replay-riot-game-1",
+    { headers: { Cookie: await sessionCookie() } },
+  );
+  const response = await onRequestGet({
+    request,
+    env: { SESSION_SECRET, GRID_API_KEY, GRID_BASE_URL: "https://api.grid.gg" },
+  });
+
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-disposition"), /replay_riot_series-1_1\.rofl/);
+  assert.equal(await response.text(), "replay bytes");
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0].headers.get("x-api-key"), GRID_API_KEY);
+  assert.equal(calls[1].headers.get("x-api-key"), GRID_API_KEY);
+  assert.equal(calls[2].headers.has("x-api-key"), false);
+});
+
+test("replay endpoint rejects invalid identifiers before contacting GRID", async (t) => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    throw new Error("GRID should not be called for invalid identifiers.");
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const request = new Request(
+    "https://scrim.example/api/download-replay?seriesId=..%2Fprivate&fileId=file-1",
+    { headers: { Cookie: await sessionCookie() } },
+  );
+  const response = await onRequestGet({
+    request,
+    env: { SESSION_SECRET, GRID_API_KEY, GRID_BASE_URL: "https://api.grid.gg" },
+  });
+  assert.equal(response.status, 400);
+});
+
+test("replay endpoint does not serve files that are not ready", async (t) => {
+  const originalFetch = globalThis.fetch;
+  let fetchCount = 0;
+  globalThis.fetch = async () => {
+    fetchCount += 1;
+    return new Response(JSON.stringify({
+      files: [{
+        id: "replay-riot-game-1",
+        fileName: "replay_riot_series-1_1.rofl",
+        status: "pending",
+        fullURL: "https://api.grid.gg/file-download/replay-1",
+      }],
+    }), { headers: { "content-type": "application/json" } });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const request = new Request(
+    "https://scrim.example/api/download-replay?seriesId=series-1&fileId=replay-riot-game-1",
+    { headers: { Cookie: await sessionCookie() } },
+  );
+  const response = await onRequestGet({
+    request,
+    env: { SESSION_SECRET, GRID_API_KEY, GRID_BASE_URL: "https://api.grid.gg" },
+  });
+  assert.equal(response.status, 404);
+  assert.equal(fetchCount, 1);
+});

@@ -10,6 +10,7 @@ export const STATE_DIR = resolve(REPOSITORY_ROOT, "data/state");
 export const TOURNAMENTS_CACHE = resolve(PROCESSED_DIR, "tournaments_2026.json");
 export const MATCHES_PATH = resolve(PROCESSED_DIR, "matches.json");
 export const COLLECTED_SERIES_PATH = resolve(STATE_DIR, "collected_series.json");
+export const NO_LICENSE_SERIES_PATH = resolve(STATE_DIR, "no_license_series.json");
 
 export async function loadEnvironment() {
   let contents;

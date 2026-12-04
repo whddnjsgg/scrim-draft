@@ -90,6 +90,22 @@ export function analyzeProcessedMatches(matches) {
       .filter(([, value]) => !isNonEmptyString(value))
       .map(([field]) => field);
     if (missingFields.length) schemaIssues.push({ id: label, issues: [`missing or invalid ${missingFields.join(", ")}`] });
+    if (match?.replayFile !== null && match?.replayFile !== undefined) {
+      const replay = match.replayFile;
+      const validReplayMetadata = replay
+        && typeof replay === "object"
+        && isNonEmptyString(replay.fileId)
+        && isNonEmptyString(replay.seriesId)
+        && replay.seriesId === match.seriesId
+        && replay.gameNumber === match.gameNumber
+        && isNonEmptyString(replay.fileName)
+        && /\.rofl$/i.test(replay.fileName)
+        && !("url" in replay)
+        && !("fullURL" in replay);
+      if (!validReplayMetadata) {
+        schemaIssues.push({ id: label, issues: ["replayFile metadata is invalid or contains a source URL"] });
+      }
+    }
 
     const issues = inspectDraft(match || {});
     if (issues.length) draftIssues.push({ id: label, issues });

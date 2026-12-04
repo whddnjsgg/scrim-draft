@@ -2178,6 +2178,18 @@ function makeGridArchiveRecords() {
       result: blueWon ? "승" : "패",
       leagueTier: leagueMode,
       actions,
+      replayFile: match.replayFile
+        && typeof match.replayFile.fileId === "string"
+        && typeof match.replayFile.seriesId === "string"
+        && Number(match.replayFile.gameNumber) === Number(match.gameNumber)
+        && /\.rofl$/i.test(String(match.replayFile.fileName || ""))
+        ? {
+          fileId: match.replayFile.fileId,
+          seriesId: match.replayFile.seriesId,
+          gameNumber: Number(match.replayFile.gameNumber),
+          fileName: match.replayFile.fileName,
+        }
+        : null,
     }];
   });
 }
@@ -2348,6 +2360,23 @@ function makeDraftArchiveCard(record, showDatePatch = false) {
   center.append(game, versus);
   const secondPickTeam = makeDraftArchiveTeam(teams[secondPickSide].name, secondPickSide, teams[secondPickSide].result, "후픽");
   header.append(firstPickTeam, center, secondPickTeam);
+  if (record.source === "GRID") {
+    const replayButton = document.createElement("a");
+    replayButton.className = `draft-archive-replay-download${record.replayFile ? "" : " disabled"}`;
+    replayButton.textContent = record.replayFile ? "리플레이 다운로드" : "리플레이 없음";
+    replayButton.setAttribute("aria-disabled", String(!record.replayFile));
+    if (record.replayFile) {
+      const query = new URLSearchParams({
+        seriesId: record.replayFile.seriesId,
+        fileId: record.replayFile.fileId,
+      });
+      replayButton.href = `/api/download-replay?${query.toString()}`;
+      replayButton.download = record.replayFile.fileName;
+    } else {
+      replayButton.tabIndex = -1;
+    }
+    header.appendChild(replayButton);
+  }
   if (showDatePatch) {
     const datePatch = document.createElement("div");
     datePatch.className = "draft-archive-date-patch";

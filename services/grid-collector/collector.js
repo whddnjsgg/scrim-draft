@@ -5,8 +5,10 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import {
   COLLECTED_SERIES_PATH,
+  NO_LICENSE_SERIES_PATH,
   RAW_DIR,
   PROCESSED_DIR,
+  STATE_DIR,
   TOURNAMENTS_CACHE,
   gridBaseUrl,
   gridGraphqlUrl,
@@ -54,6 +56,14 @@ query Tournaments($titleIds: [ID!], $first: Int!, $after: String) {
 
 const RETRYABLE_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
 const GRID_HOST = /(^|\.)grid\.gg$/i;
+
+export class GridNoLicenseError extends Error {
+  constructor(status) {
+    super(`GRID request is not licensed (HTTP ${status}).`);
+    this.name = "GridNoLicenseError";
+    this.status = status;
+  }
+}
 
 export const sleep = (milliseconds) => new Promise((resolveSleep) => setTimeout(resolveSleep, milliseconds));
 
@@ -121,11 +131,15 @@ export async function requestWithRetry(url, options, config, {
       }
       if (!response.ok) {
         await response.body?.cancel();
+        if (response.status === 401 || response.status === 403) {
+          throw new GridNoLicenseError(response.status);
+        }
         throw new Error(`GRID request failed with HTTP ${response.status}.`);
       }
       if (config.requestDelayMs) await sleepFn(config.requestDelayMs);
       return response;
     } catch (error) {
+      if (error instanceof GridNoLicenseError) throw error;
       if (error.message.startsWith("GRID request failed with HTTP ")) throw error;
       lastError = error;
       if (attempt === config.retry.maxAttempts) break;
@@ -313,11 +327,22 @@ export function classifyGridFile(file) {
   const id = String(file?.id || "").toLowerCase();
   const name = String(file?.fileName || file?.filename || "").toLowerCase();
   const label = `${id} ${name}`;
+  if (name.endsWith(".rofl") || id.startsWith("replay-") && name.includes(".rofl")) return "replay";
   if (label.includes("state") && (label.includes("json") || id.startsWith("state"))) return "state";
   if (label.includes("event") || label.includes("livestats")) {
     if (label.includes("riot") || label.includes("grid")) return "events";
   }
   return null;
+}
+
+export function gameNumberForGridFile(file, seriesId) {
+  const id = String(file?.id || "");
+  const fileName = String(file?.fileName || file?.filename || "");
+  const idMatch = /(?:^|[-_])game[-_]?(\d+)(?:$|[-_.])/i.exec(id);
+  const escapedSeriesId = String(seriesId).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const nameMatch = new RegExp(`${escapedSeriesId}[-_](\\d+)(?:[-_.]|$)`, "i").exec(fileName);
+  const number = Number(idMatch?.[1] || nameMatch?.[1]);
+  return Number.isInteger(number) && number > 0 ? number : null;
 }
 
 function safePathSegment(value) {
@@ -340,7 +365,7 @@ function validateFileUrl(value) {
   return url.href;
 }
 
-async function downloadFile(url, destination, config) {
+export async function downloadFile(url, destination, config) {
   const temporary = `${destination}.part`;
   let lastError;
   for (let attempt = 1; attempt <= config.retry.maxAttempts; attempt += 1) {
@@ -360,6 +385,7 @@ async function downloadFile(url, destination, config) {
     } catch (error) {
       lastError = error;
       await rm(temporary, { force: true });
+      if (error instanceof GridNoLicenseError) throw error;
       if (attempt === config.retry.maxAttempts) break;
       await sleep(Math.min(config.retry.maxDelayMs, config.retry.baseDelayMs * (2 ** (attempt - 1))));
     }
@@ -392,9 +418,11 @@ export async function collectSeriesFiles(series, config) {
     .filter((file) => classifyGridFile(file))
     .map((file) => ({
       id: String(file.id || ""),
+      fileId: String(file.id || ""),
       fileName: String(file.fileName || file.filename || file.id || "grid-file"),
       status: String(file.status || "").toLowerCase(),
       kind: classifyGridFile(file),
+      gameNumber: classifyGridFile(file) === "replay" ? gameNumberForGridFile(file, series.id) : null,
       fullURL: file.fullURL || file.url || "",
     }));
 
@@ -409,11 +437,20 @@ export async function collectSeriesFiles(series, config) {
 
   await writeJsonAtomically(join(seriesDir, "series.json"), {
     ...series,
-    files: relevant.map(({ id, fileName, status, kind, localName }) => ({ id, fileName, status, kind, localName })),
+    files: relevant.map(({ id, fileId, fileName, status, kind, gameNumber, localName }) => ({
+      id,
+      fileId,
+      fileName,
+      seriesId: String(series.id),
+      status,
+      kind,
+      gameNumber,
+      ...(localName ? { localName } : {}),
+    })),
   });
 
   for (const file of relevant) {
-    if (file.status !== "ready") continue;
+    if (file.status !== "ready" || file.kind === "replay") continue;
     if (!file.fullURL) throw new Error(`GRID file ${file.fileName} is ready but has no fullURL.`);
     const destination = join(seriesDir, file.localName);
     let existing;
@@ -427,7 +464,7 @@ export async function collectSeriesFiles(series, config) {
   }
 
   const stateFiles = relevant.filter((file) => file.kind === "state");
-  const pendingFiles = relevant.filter((file) => file.status !== "ready");
+  const pendingFiles = relevant.filter((file) => file.kind !== "replay" && file.status !== "ready");
   return {
     seriesDir,
     relevantFiles: relevant.length,
@@ -456,6 +493,36 @@ export async function saveCollectedSeries(ids) {
   await mkdir(STATE_DIR, { recursive: true });
   await writeJsonAtomically(COLLECTED_SERIES_PATH, {
     completedSeriesIds: [...ids].sort(),
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+export async function loadNoLicenseSeries(path = NO_LICENSE_SERIES_PATH) {
+  let contents;
+  try {
+    contents = await readFile(path, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return new Map();
+    throw error;
+  }
+  const parsed = JSON.parse(contents);
+  const entries = parsed?.noLicenseSeries;
+  if (!Array.isArray(entries) || entries.some((entry) => (
+    !entry || typeof entry.seriesId !== "string" || !entry.seriesId
+    || ![401, 403].includes(entry.httpStatus)
+  ))) {
+    throw new Error("data/state/no_license_series.json has an invalid noLicenseSeries list.");
+  }
+  return new Map(entries.map((entry) => [entry.seriesId, entry]));
+}
+
+export async function saveNoLicenseSeries(series, path = NO_LICENSE_SERIES_PATH) {
+  const noLicenseSeries = [...series.entries()]
+    .map(([seriesId, entry]) => ({ ...entry, seriesId }))
+    .sort((left, right) => left.seriesId.localeCompare(right.seriesId));
+  await mkdir(dirname(path), { recursive: true });
+  await writeJsonAtomically(path, {
+    noLicenseSeries,
     updatedAt: new Date().toISOString(),
   });
 }

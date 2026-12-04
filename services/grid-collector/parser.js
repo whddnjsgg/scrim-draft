@@ -252,6 +252,12 @@ function parseGame(game, index, state, metadata) {
     .sort((left, right) => (left.sequenceNumber || 0) - (right.sequenceNumber || 0));
 
   const firstAction = actions.find((action) => action.sequenceNumber === 1);
+  const replay = (Array.isArray(metadata.files) ? metadata.files : []).find((file) =>
+    file.kind === "replay"
+    && String(file.status || "").toLowerCase() === "ready"
+    && Number(file.gameNumber) === gameNumber
+    && file.fileId
+    && file.fileName);
   const patch = game.titleVersion || game.patchVersion || game.patch
     || state.titleVersion || state.patchVersion || state.patch
     || metadata.patchVersion || "";
@@ -274,6 +280,12 @@ function parseGame(game, index, state, metadata) {
     actions,
     bans: actions.filter((action) => action.kind === "BAN"),
     picks: actions.filter((action) => action.kind === "PICK"),
+    replayFile: replay ? {
+      fileId: String(replay.fileId),
+      fileName: String(replay.fileName),
+      seriesId: String(replay.seriesId || metadata.id),
+      gameNumber,
+    } : null,
     warnings: actions
       .filter((action) => action.kind === "PICK" && !action.lane)
       .map((action) => `No position found for ${action.championName}.`),

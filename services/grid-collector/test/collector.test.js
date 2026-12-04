@@ -1,11 +1,19 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import {
   classifyGridFile,
+  downloadFile,
+  gameNumberForGridFile,
+  GridNoLicenseError,
   isInTargetYear,
   isWithinDailyWindow,
+  loadNoLicenseSeries,
   matchedTournamentCategories,
   requestWithRetry,
+  saveNoLicenseSeries,
 } from "../collector.js";
 import { parseSeriesState } from "../parser.js";
 
@@ -36,11 +44,27 @@ test("daily collection includes only scheduled series in the recent window", () 
   assert.equal(isWithinDailyWindow({ startTimeScheduled: null }, now, 3), false);
 });
 
-test("GRID file classification includes State and GRID/Riot Events files only", () => {
+test("GRID file classification includes State, Events, and replay files", () => {
+  assert.equal(classifyGridFile({ id: "replay-riot-game-1", fileName: "replay_riot_123_1.rofl" }), "replay");
   assert.equal(classifyGridFile({ id: "state-json", fileName: "state.json" }), "state");
   assert.equal(classifyGridFile({ id: "events-riot", fileName: "events_riot.jsonl.zip" }), "events");
   assert.equal(classifyGridFile({ id: "events-grid", fileName: "events_grid.jsonl.zip" }), "events");
-  assert.equal(classifyGridFile({ id: "replay-riot", fileName: "replay.rofl" }), null);
+  assert.equal(classifyGridFile({ id: "replay-riot", fileName: "replay.rofl" }), "replay");
+});
+
+test("GRID replay file metadata maps to its game number", () => {
+  assert.equal(gameNumberForGridFile({
+    id: "replay-riot-game-3",
+    fileName: "replay_riot_2883315_3.rofl",
+  }, "2883315"), 3);
+  assert.equal(gameNumberForGridFile({
+    id: "replay-riot",
+    fileName: "replay_riot_2883315_2.rofl",
+  }, "2883315"), 2);
+  assert.equal(gameNumberForGridFile({
+    id: "replay-riot",
+    fileName: "replay_riot_2883315.rofl",
+  }, "2883315"), null);
 });
 
 test("completed State JSON produces ordered draft actions and pick positions", () => {
@@ -72,7 +96,19 @@ test("completed State JSON produces ordered draft actions and pick positions", (
         draftActions,
       }],
     },
-  }, { id: "series-1", tournamentId: "tournament-1", tournamentName: "LCK 2026" });
+  }, {
+    id: "series-1",
+    tournamentId: "tournament-1",
+    tournamentName: "LCK 2026",
+    files: [{
+      fileId: "replay-riot-game-1",
+      fileName: "replay_riot_series-1_1.rofl",
+      seriesId: "series-1",
+      gameNumber: 1,
+      kind: "replay",
+      status: "ready",
+    }],
+  });
 
   assert.equal(parsed.completed, true);
   assert.equal(parsed.matches[0].date, "2026-04-10");
@@ -80,6 +116,12 @@ test("completed State JSON produces ordered draft actions and pick positions", (
   assert.equal(parsed.matches[0].winnerSide, "BLUE");
   assert.deepEqual(parsed.matches[0].bans.slice(0, 2).map((action) => action.championName), ["Ahri", "Yasuo"]);
   assert.equal(parsed.matches[0].picks[0].lane, "ADC");
+  assert.deepEqual(parsed.matches[0].replayFile, {
+    fileId: "replay-riot-game-1",
+    fileName: "replay_riot_series-1_1.rofl",
+    seriesId: "series-1",
+    gameNumber: 1,
+  });
 });
 
 test("series without a final winner are not marked completed", () => {
@@ -117,4 +159,63 @@ test("429 responses use Retry-After before retrying", async () => {
   assert.equal(response.status, 200);
   assert.equal(calls, 2);
   assert.deepEqual(delays, [500]);
+});
+
+test("401 and 403 responses fail immediately without request retries", async () => {
+  for (const status of [401, 403]) {
+    let calls = 0;
+    await assert.rejects(
+      requestWithRetry("https://api.grid.gg/test", { method: "GET", headers: {} }, config, {
+        fetchImpl: async () => {
+          calls += 1;
+          return new Response("", { status });
+        },
+        sleepFn: async () => assert.fail("License errors must not retry."),
+      }),
+      (error) => error instanceof GridNoLicenseError && error.status === status,
+    );
+    assert.equal(calls, 1);
+  }
+});
+
+test("file download wrapper does not retry license errors", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const temporaryDirectory = await mkdtemp(join(tmpdir(), "grid-no-license-"));
+  t.after(async () => {
+    globalThis.fetch = originalFetch;
+    await rm(temporaryDirectory, { recursive: true, force: true });
+  });
+
+  for (const status of [401, 403]) {
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls += 1;
+      return new Response("", { status });
+    };
+    const destination = join(temporaryDirectory, `replay-${status}.bin`);
+    await assert.rejects(
+      downloadFile("https://api.grid.gg/file-download/test", destination, config),
+      (error) => error instanceof GridNoLicenseError && error.status === status,
+    );
+    assert.equal(calls, 1);
+    await assert.rejects(stat(destination), { code: "ENOENT" });
+  }
+});
+
+test("no-license series state persists and reloads by series ID", async (t) => {
+  const temporaryDirectory = await mkdtemp(join(tmpdir(), "grid-no-license-state-"));
+  t.after(() => rm(temporaryDirectory, { recursive: true, force: true }));
+  const path = join(temporaryDirectory, "no_license_series.json");
+  const entries = new Map([["series-403", {
+    tournamentId: "tournament-1",
+    tournamentName: "Licensed Event",
+    httpStatus: 403,
+    skippedAt: "2026-12-04T00:00:00.000Z",
+  }]]);
+  await saveNoLicenseSeries(entries, path);
+  const loaded = await loadNoLicenseSeries(path);
+  assert.deepEqual(loaded.get("series-403"), {
+    ...entries.get("series-403"),
+    seriesId: "series-403",
+  });
 });
