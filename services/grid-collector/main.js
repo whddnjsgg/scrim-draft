@@ -1,0 +1,170 @@
+import { mkdir } from "node:fs/promises";
+import {
+  COLLECTED_SERIES_PATH,
+  PROCESSED_DIR,
+  loadCollectorConfig,
+  loadEnvironment,
+} from "./config.js";
+import {
+  collectSeriesFiles,
+  discoverTargetTournaments,
+  fetchSeriesForTournament,
+  isWithinDailyWindow,
+  loadCollectedSeries,
+  saveCollectedSeries,
+} from "./collector.js";
+import { loadProcessedSeriesIds, mergeProcessedMatches, parseSeriesDirectory } from "./parser.js";
+import { verifyProcessedData } from "./verify.js";
+
+function usage() {
+  console.log([
+    "GRID tournament collector",
+    "",
+    "  node main.js --backfill             Discover target tournaments and collect completed series",
+    "  node main.js --daily                Collect uncaptured series scheduled in the last three days",
+    "  node main.js --discover-tournaments Refresh the 2026 target tournament cache only",
+    "  node main.js --verify               Summarize and validate processed matches",
+    "",
+    "GRID_API_KEY is read from the environment or the repository-root .env file.",
+  ].join("\n"));
+}
+
+function printTournaments(tournaments) {
+  const rows = tournaments.map((item) => [item.id, item.name, item.categories.join(", ")]);
+  const headers = ["ID", "TOURNAMENT", "CATEGORY"];
+  const widths = headers.map((header, index) =>
+    Math.max(header.length, ...rows.map((row) => row[index].length)),
+  );
+  console.log(headers.map((header, index) => header.padEnd(widths[index])).join(" | "));
+  console.log(widths.map((width) => "-".repeat(width)).join("-+-"));
+  rows.forEach((row) => console.log(row.map((value, index) => value.padEnd(widths[index])).join(" | ")));
+}
+
+function isScheduledInFuture(series) {
+  if (!series.startTimeScheduled) return false;
+  const timestamp = Date.parse(series.startTimeScheduled);
+  return Number.isFinite(timestamp) && timestamp > Date.now();
+}
+
+async function collectMatches(config, { daily = false } = {}) {
+  const tournaments = await discoverTargetTournaments(config);
+  if (!tournaments.length) {
+    throw new Error("No 2026 League of Legends tournaments matched tournaments_config.json.");
+  }
+  printTournaments(tournaments);
+
+  const collectedIds = await loadCollectedSeries();
+  for (const id of await loadProcessedSeriesIds()) collectedIds.add(id);
+  const seriesById = new Map();
+  for (const tournament of tournaments) {
+    const series = await fetchSeriesForTournament(tournament, config);
+    series.forEach((item) => seriesById.set(item.id, item));
+  }
+
+  const candidates = [...seriesById.values()]
+    .filter((series) => !collectedIds.has(series.id) && !isScheduledInFuture(series))
+    .filter((series) => !daily || isWithinDailyWindow(
+      series,
+      Date.now(),
+      config.dailyLookbackDays,
+    ))
+    .sort((left, right) =>
+      String(left.startTimeScheduled || "").localeCompare(String(right.startTimeScheduled || "")),
+    );
+  const runType = daily ? `last ${config.dailyLookbackDays} days` : "all dates";
+  console.log(`\nFound ${seriesById.size} series; ${candidates.length} require collection (${runType}).`);
+
+  let processed = 0;
+  let skipped = 0;
+  let failed = 0;
+  for (const [index, series] of candidates.entries()) {
+    const label = `${series.tournamentName} / ${series.id}`;
+    try {
+      const downloads = await collectSeriesFiles(series, config);
+      if (!downloads.relevantFiles || !downloads.readyStateFiles) {
+        console.log(`[${index + 1}/${candidates.length}] Waiting for State JSON: ${label}`);
+        skipped += 1;
+        continue;
+      }
+      if (downloads.pendingFiles) {
+        console.log(`[${index + 1}/${candidates.length}] Waiting for ${downloads.pendingFiles} GRID file(s): ${label}`);
+        skipped += 1;
+        continue;
+      }
+
+      const parsed = await parseSeriesDirectory(downloads.seriesDir, series);
+      if (!parsed.completed) {
+        console.log(`[${index + 1}/${candidates.length}] Not complete yet: ${label} (${parsed.reason})`);
+        skipped += 1;
+        continue;
+      }
+
+      await mergeProcessedMatches(parsed.matches);
+      collectedIds.add(series.id);
+      await saveCollectedSeries(collectedIds);
+      processed += 1;
+      console.log(`[${index + 1}/${candidates.length}] Collected ${parsed.matches.length} game(s): ${label}`);
+      for (const match of parsed.matches) {
+        for (const warning of match.warnings) console.warn(`  ${match.id}: ${warning}`);
+      }
+    } catch (error) {
+      failed += 1;
+      console.error(`[${index + 1}/${candidates.length}] Failed ${label}: ${error.message}`);
+    }
+  }
+
+  const action = daily ? "Daily sync" : "Backfill";
+  console.log(`\n${action} finished: ${processed} series collected, ${skipped} pending, ${failed} failed.`);
+  console.log(`Matches: ${PROCESSED_DIR}\\matches.json`);
+  console.log(`State: ${COLLECTED_SERIES_PATH}`);
+  if (failed) process.exitCode = 1;
+}
+
+async function main() {
+  const args = new Set(process.argv.slice(2));
+  const commandArgs = new Set(["--backfill", "--daily", "--discover-tournaments", "--verify"]);
+  const allowedArgs = new Set(["--help", "-h", ...commandArgs]);
+  const unknownArgs = [...args].filter((argument) => !allowedArgs.has(argument));
+  if (unknownArgs.length) throw new Error(`Unknown option(s): ${unknownArgs.join(", ")}`);
+  if (args.has("--help") || args.has("-h")) {
+    usage();
+    return;
+  }
+  if (!args.has("--backfill") && !args.has("--daily")
+    && !args.has("--discover-tournaments") && !args.has("--verify")) {
+    usage();
+    process.exitCode = 2;
+    return;
+  }
+
+  const selectedCommands = [...args].filter((argument) => commandArgs.has(argument));
+  if (selectedCommands.length !== 1) {
+    throw new Error("Choose exactly one command: --backfill, --daily, --discover-tournaments, or --verify.");
+  }
+  if (args.has("--verify")) {
+    await verifyProcessedData();
+    return;
+  }
+
+  await loadEnvironment();
+  if (!process.env.GRID_API_KEY?.trim()) {
+    throw new Error("GRID_API_KEY is missing from the environment and repository-root .env.");
+  }
+  const config = await loadCollectorConfig();
+
+  if (args.has("--discover-tournaments") && !args.has("--backfill") && !args.has("--daily")) {
+    const tournaments = await discoverTargetTournaments(config);
+    printTournaments(tournaments);
+    console.log(`\nSaved ${tournaments.length} tournaments to data/processed/tournaments_2026.json`);
+    return;
+  }
+  if (args.has("--backfill") || args.has("--daily")) {
+    await mkdir(PROCESSED_DIR, { recursive: true });
+    await collectMatches(config, { daily: args.has("--daily") });
+  }
+}
+
+main().catch((error) => {
+  console.error(`GRID collector failed: ${error.message}`);
+  process.exitCode = 1;
+});

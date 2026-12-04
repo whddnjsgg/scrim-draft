@@ -1,0 +1,16 @@
+{
+  "name": "scrim-draft-grid-collector",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "backfill": "node main.js --backfill",
+    "daily": "node main.js --daily",
+    "discover": "node main.js --discover-tournaments",
+    "verify": "node main.js --verify",
+    "test": "node --test"
+  }
+}

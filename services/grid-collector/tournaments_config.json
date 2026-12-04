@@ -1,0 +1,33 @@
+{
+  "titleId": "3",
+  "year": 2026,
+  "pageSize": 50,
+  "requestDelayMs": 750,
+  "dailyLookbackDays": 3,
+  "retry": {
+    "maxAttempts": 6,
+    "baseDelayMs": 1000,
+    "maxDelayMs": 60000
+  },
+  "tournamentIds": [],
+  "tournamentNameKeywords": {
+    "LCK CL": [
+      "LCK Challengers",
+      "LCK CL"
+    ],
+    "LCK": [
+      "LCK"
+    ],
+    "International": [
+      "First Stand",
+      "MSI",
+      "Mid-Season Invitational",
+      "Worlds",
+      "World Championship",
+      "Esports World Cup",
+      "EWC",
+      "WSCI",
+      "World Star Challengers"
+    ]
+  }
+}

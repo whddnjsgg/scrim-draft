@@ -1,0 +1,8 @@
+.env
+.env.*
+!.env.example
+**/__pycache__/
+**/*.py[cod]
+services/grid-collector/.venv/
+data/raw/
+data/state/

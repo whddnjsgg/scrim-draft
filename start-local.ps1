@@ -38,21 +38,29 @@ try {
         }
 
         $relativePath = $relativePath.Replace("/", [System.IO.Path]::DirectorySeparatorChar)
-        $filePath = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($root, $relativePath))
-        if (-not $filePath.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase) -or
-            -not (Test-Path -LiteralPath $filePath -PathType Leaf)) {
+        $pathSegments = $relativePath -split '[\\/]'
+        $isEnvironmentFile = @($pathSegments | Where-Object { $_ -match '^\.env(?:\..*)?$' }).Count -gt 0
+        $isPrivateGridData = $pathSegments.Count -ge 2 -and
+          $pathSegments[0] -eq "data" -and $pathSegments[1] -in @("raw", "state")
+        if ($isEnvironmentFile -or $isPrivateGridData) {
           $response.StatusCode = 404
         } else {
-          $bytes = [System.IO.File]::ReadAllBytes($filePath)
-          $extension = [System.IO.Path]::GetExtension($filePath).ToLowerInvariant()
-          if ($mimeTypes.ContainsKey($extension)) {
-            $response.ContentType = $mimeTypes[$extension]
+          $filePath = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($root, $relativePath))
+          if (-not $filePath.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase) -or
+              -not (Test-Path -LiteralPath $filePath -PathType Leaf)) {
+            $response.StatusCode = 404
           } else {
-            $response.ContentType = "application/octet-stream"
-          }
-          $response.ContentLength64 = $bytes.Length
-          if ($context.Request.HttpMethod -eq "GET") {
-            $response.OutputStream.Write($bytes, 0, $bytes.Length)
+            $bytes = [System.IO.File]::ReadAllBytes($filePath)
+            $extension = [System.IO.Path]::GetExtension($filePath).ToLowerInvariant()
+            if ($mimeTypes.ContainsKey($extension)) {
+              $response.ContentType = $mimeTypes[$extension]
+            } else {
+              $response.ContentType = "application/octet-stream"
+            }
+            $response.ContentLength64 = $bytes.Length
+            if ($context.Request.HttpMethod -eq "GET") {
+              $response.OutputStream.Write($bytes, 0, $bytes.Length)
+            }
           }
         }
       }

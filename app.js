@@ -69,6 +69,7 @@ let draftHistoryVisibleCount = 60;
 let draftHistoryGameOneOnly = false;
 let draftHistoryPickFilter = "ALL";
 let lckcArchiveRecords = null;
+let gridArchiveMatches = [];
 let statsLeagues = null;
 let statsPatches = null;
 let statsPatchLeagueKey = "";
@@ -244,7 +245,7 @@ function leagueModeForRecord(record) {
   if (record?.leagueTier === "LCK" || record?.leagueTier === "LCK CL") return record.leagueTier;
   if (record?.league === "LCK" || record?.league === LCK_SCRIM_LEAGUE) return "LCK";
   if (record?.league === "LCK CL" || record?.league === KRX_CL_SCRIM_LEAGUE || record?.league === "KRX CL 스크림") return "LCK CL";
-  if (record?.source === "OE" || record?.source === "LCKC") return "";
+  if (["OE", "LCKC", "GRID"].includes(record?.source)) return "";
   return "LCK CL";
 }
 
@@ -2050,7 +2051,7 @@ function makeLckcArchiveRecords() {
   if (lckcArchiveRecords) return lckcArchiveRecords;
   const matches = Array.isArray(window.LCKC2026_DATA) ? window.LCKC2026_DATA : [];
   const playerRows = Array.isArray(window.LCKC2026_PLAYER_DATA) ? window.LCKC2026_PLAYER_DATA : [];
-  lckcArchiveRecords = matches.map((match) => {
+  const legacyRecords = matches.map((match) => {
     const league = match.league || "LCK CL";
     const leagueMode = league === "LCK" || league === "LCK CL" ? league : "";
     const firstTeam = match.blueFirst ? "BLUE" : "RED";
@@ -2105,7 +2106,106 @@ function makeLckcArchiveRecords() {
       redObjectives: match.redObjectives || null,
     };
   });
+  const gridRecords = makeGridArchiveRecords();
+  const gridKeys = new Set(gridRecords.map(archiveRecordKey));
+  lckcArchiveRecords = [
+    ...legacyRecords.filter((record) => !gridKeys.has(archiveRecordKey(record))),
+    ...gridRecords,
+  ];
   return lckcArchiveRecords;
+}
+
+function archiveRecordKey(record) {
+  const teams = [record.blueTeamName, record.redTeamName]
+    .map(normalizedTeamName)
+    .sort();
+  return [record.date, analysisLeagueCategory(record.league), ...teams, record.gameNumber].join("|");
+}
+
+function gridLeagueForMatch(match) {
+  const categories = Array.isArray(match.tournamentCategory) ? match.tournamentCategory : [];
+  if (categories.includes("LCK CL")) return "LCK CL";
+  if (categories.includes("LCK")) return "LCK";
+  const name = String(match.tournamentName || "").toLocaleLowerCase("en");
+  if (name.includes("first stand")) return "FST";
+  if (name.includes("mid-season") || name.includes("msi")) return "MSI";
+  if (name.includes("world star") || name.includes("wsci")) return "WSCI";
+  if (name.includes("worlds") || name.includes("world championship")) return "Worlds";
+  if (name.includes("esports world cup") || name.includes("ewc")) return "EWC";
+  return "INTERNATIONAL";
+}
+
+function makeGridArchiveRecords() {
+  return gridArchiveMatches.flatMap((match) => {
+    if (!match || typeof match !== "object") return [];
+    const blueTeamName = String(match.blueTeamName || "");
+    const redTeamName = String(match.redTeamName || "");
+    const winnerSide = String(match.winnerSide || "").toUpperCase();
+    const sourceActions = Array.isArray(match.actions) ? match.actions : [];
+    const actions = sourceActions
+      .filter((action) => ["BAN", "PICK"].includes(String(action?.kind || "").toUpperCase())
+        && ["BLUE", "RED"].includes(String(action?.side || action?.team || "").toUpperCase())
+        && (action?.championName || action?.id))
+      .sort((left, right) => Number(left.sequenceNumber || 0) - Number(right.sequenceNumber || 0))
+      .map((action) => ({
+        id: String(action.championName || action.id),
+        kind: String(action.kind).toUpperCase(),
+        team: String(action.side || action.team).toUpperCase(),
+        lane: action.lane || null,
+      }));
+    if (!blueTeamName || !redTeamName || !["BLUE", "RED"].includes(winnerSide) || actions.length !== 20) return [];
+
+    const league = gridLeagueForMatch(match);
+    const leagueMode = league === "LCK" || league === "LCK CL" ? league : "";
+    const blueWon = winnerSide === "BLUE";
+    const firstPick = String(match.firstPickSide || "").toUpperCase() === "BLUE" ? "선픽" : "후픽";
+    return [{
+      id: `grid:${match.id}`,
+      source: "GRID",
+      league,
+      date: match.date || "",
+      patchVersion: match.patchVersion || "",
+      gameNumber: match.gameNumber || 1,
+      matchType: "대회",
+      ourTeam: displayTeamName(blueTeamName, leagueMode),
+      opponentTeam: displayTeamName(redTeamName, leagueMode),
+      blueTeam: "OUR",
+      blueSide: "OUR",
+      blueTeamName: displayTeamName(blueTeamName, leagueMode),
+      redTeamName: displayTeamName(redTeamName, leagueMode),
+      firstPick,
+      redFirstPick: firstPick === "선픽" ? "후픽" : "선픽",
+      result: blueWon ? "승" : "패",
+      leagueTier: leagueMode,
+      actions,
+    }];
+  });
+}
+
+async function loadGridArchiveMatches() {
+  if (location.protocol === "file:") return [];
+  let timeoutId;
+  try {
+    const controller = new AbortController();
+    timeoutId = window.setTimeout(() => controller.abort(), 5000);
+    const response = await fetch("./data/processed/matches.json", {
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      if (response.status !== 404) throw new Error(`HTTP ${response.status}`);
+      return [];
+    }
+    const payload = await response.json();
+    const matches = Array.isArray(payload) ? payload : payload?.matches;
+    if (!Array.isArray(matches)) throw new Error("matches.json must contain a matches array.");
+    return matches;
+  } catch (error) {
+    console.warn("GRID match archive unavailable; using the existing app archive.", error);
+    return [];
+  } finally {
+    if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+  }
 }
 
 function renderDraftHistoryFilters() {
@@ -3031,7 +3131,7 @@ function renderObjectiveMetrics(records, selectedTeam) {
   const grid = document.createElement("div");
   grid.className = "stats-metric-grid";
   const objectiveRecords = records.flatMap(({ record, team }) => {
-    if (!["OE", "LCKC"].includes(record.source)) return [];
+    if (!["OE", "LCKC", "GRID"].includes(record.source)) return [];
     const side = teamSide(record, team);
     const outcome = outcomeForTeam(record, team);
     const objectives = side === "BLUE" ? record.blueObjectives : side === "RED" ? record.redObjectives : null;
@@ -3159,7 +3259,7 @@ function renderFirstDragonTimePanel(records) {
 
 function statsTeamsForRecord(record, selectedTeam, selectedSide) {
   if (selectedTeam !== "ALL") return [selectedTeam];
-  if (record.source !== "OE" && record.source !== "LCKC") return [record.ourTeam].filter(Boolean);
+  if (!["OE", "LCKC", "GRID"].includes(record.source)) return [record.ourTeam].filter(Boolean);
 
   const blueTeam = record.blueTeamName || (teamSide(record, record.ourTeam) === "BLUE" ? record.ourTeam : record.opponentTeam);
   const redTeam = record.redTeamName || (blueTeam === record.ourTeam ? record.opponentTeam : record.ourTeam);
@@ -3176,6 +3276,7 @@ function recordLeague(record) {
 function analysisLeagueCategory(league) {
   const value = String(league || "").trim();
   if (value === "LCK" || value === "LCK CL" || value === "LPL"
+    || value === "INTERNATIONAL"
     || value === LCK_SCRIM_LEAGUE || value === KRX_CL_SCRIM_LEAGUE) return value;
   if (INTERNATIONAL_LEAGUES.has(value)) return "INTERNATIONAL";
   if (value === "KeSPA Cup") return "LCK";
@@ -5402,6 +5503,7 @@ function initForm() {
 }
 
 async function init() {
+  gridArchiveMatches = await loadGridArchiveMatches();
   loadState();
   initForm();
   renderBoard();

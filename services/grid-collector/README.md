@@ -1,0 +1,72 @@
+# GRID Collector
+
+The collector is a standalone Node.js project with no npm dependencies. It
+uses Node 18+'s built-in `fetch`; it does not run in or modify the web app.
+
+## Configuration and commands
+
+Set `GRID_API_KEY` and optionally `GRID_BASE_URL` in the repository-root
+`.env` file. The default base URL is `https://api.grid.gg`. Credentials are
+used only by this server-side process and are never written to data files.
+
+From the collector directory:
+
+```powershell
+npm run backfill
+npm run verify
+npm run daily
+npm test
+```
+
+Or from the repository root:
+
+```powershell
+node .\services\grid-collector\main.js --backfill
+node .\services\grid-collector\main.js --verify
+node .\services\grid-collector\main.js --daily
+node .\services\grid-collector\main.js --discover-tournaments
+```
+
+`--backfill` first queries Central Data for 2026 League of Legends tournaments
+whose names match `tournaments_config.json` (LCK, LCK CL, and the configured
+international events). Matching `{ id, name }` values are refreshed in
+`data/processed/tournaments_2026.json`. Optional explicit IDs can also be added
+to the `tournamentIds` array in that config.
+
+`--daily` uses the same tournament and series pagination but only downloads
+series scheduled within the configured recent window (three days by default).
+Already processed series IDs are read from both the ignored local state file
+and `data/processed/matches.json`, so scheduled GitHub runs remain incremental.
+The daily workflow runs at 22:00 KST (13:00 UTC) and requires the repository
+Actions secret `GRID_API_KEY`.
+
+Central Data pagination is capped at 50 rows and spaces requests by 750 ms.
+HTTP 429, transient HTTP errors, and network failures are retried with
+`Retry-After` or exponential backoff. Series are queried as `ESPORTS`, including
+child tournaments, and future scheduled series are skipped.
+
+## Output and incremental behavior
+
+- Ready State JSON and GRID/Riot Events files are saved under
+  `data/raw/{tournament_id}/{series_id}/`.
+- Parsed completed games are merged by series/game ID into
+  `data/processed/matches.json`. The parser reads State JSON, JSONL, and ZIP
+  entries without extracting archive paths to disk. Draft order, teams, patch,
+  dates, winners, and available pick positions come from State JSON; Events
+  files are retained raw for downstream enrichment.
+- Only series whose State data has a winner for every game are marked complete
+  in `data/state/collected_series.json`. Completed IDs are skipped on later
+  backfills; files that are not ready or series without final winners remain
+  eligible for a later retry.
+
+Raw and state directories are git-ignored and blocked by the local static app
+server. The app fetches `data/processed/matches.json` as a read-only official
+match archive; if the file is absent or invalid, its existing archive remains
+available. GRID credentials are never included in the browser app. The
+collector has no access to browser localStorage or Google Sheets.
+
+After an initial backfill, run `npm run verify` (or
+`node .\services\grid-collector\main.js --verify`) to report series/game
+totals, tournament distribution, date range, incomplete BAN/PICK drafts, and
+app schema issues. Verification does not need `GRID_API_KEY` and exits with a
+non-zero status if it finds an empty dataset or invalid/incomplete records.

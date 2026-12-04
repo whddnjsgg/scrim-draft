@@ -1,0 +1,40 @@
+name: Daily GRID Match Sync
+
+on:
+  schedule:
+    - cron: "0 13 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-grid-matches:
+    runs-on: ubuntu-latest
+    env:
+      GRID_API_KEY: ${{ secrets.GRID_API_KEY }}
+      GRID_BASE_URL: https://api.grid.gg
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Collect recent GRID matches
+        run: node services/grid-collector/main.js --daily
+
+      - name: Commit processed match data
+        run: |
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add data/processed/
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: sync daily GRID match data"
+            git push
+          else
+            echo "No processed GRID data changes."
+          fi
