@@ -39,10 +39,12 @@ to the `tournamentIds` array in that config.
 series scheduled within the configured recent window (three days by default).
 Already processed series IDs are read from both the ignored local state file
 and `data/processed/matches.json`, so scheduled GitHub runs remain incremental.
-Series returning HTTP 401/403 are recorded in the ignored
+International series returning HTTP 401/403 are recorded in the ignored
 `data/state/no_license_series.json`; later runs skip their file-list/download
-requests and report `[Skipped - No License]`. The GitHub Actions workflow
-restores and saves this small state file using the Actions cache.
+requests and report `[Skipped - No License]`. LCK and LCK CL 401/403 responses
+are reported as failures and retried on later backfills instead of being
+permanently suppressed by that state file. The GitHub Actions workflow restores
+and saves this small state file using the Actions cache.
 If access is later granted, remove the local state entry; to reset the Actions
 cache, increment its `grid-no-license-v1` key prefix in the workflow.
 The daily workflow runs at 22:00 KST (13:00 UTC) and requires the repository

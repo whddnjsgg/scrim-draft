@@ -220,6 +220,13 @@ export function matchedTournamentCategories(name, keywordGroups) {
     .map(([category]) => category);
 }
 
+export function isInternationalSeries(series, config) {
+  const categories = Array.isArray(series?.tournamentCategories) && series.tournamentCategories.length
+    ? series.tournamentCategories
+    : matchedTournamentCategories(series?.tournamentName || "", config.tournamentNameKeywords);
+  return categories.includes("International");
+}
+
 export async function discoverTargetTournaments(config) {
   const discovered = [];
   const configuredIds = new Set(config.tournamentIds.map(String));

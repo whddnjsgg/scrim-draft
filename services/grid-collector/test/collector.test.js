@@ -6,9 +6,11 @@ import test from "node:test";
 import {
   classifyGridFile,
   downloadFile,
+  fetchSeriesForTournament,
   gameNumberForGridFile,
   GridNoLicenseError,
   isInTargetYear,
+  isInternationalSeries,
   isWithinDailyWindow,
   loadNoLicenseSeries,
   matchedTournamentCategories,
@@ -34,6 +36,44 @@ test("target discovery filters years and classifies configured names", () => {
   assert.equal(isInTargetYear({ startDate: "2025-01-01", endDate: "2025-12-31" }, 2026), false);
   assert.deepEqual(matchedTournamentCategories("LCK CL 2026 Spring", config.tournamentNameKeywords), ["LCK CL", "LCK"]);
   assert.deepEqual(matchedTournamentCategories("Mid-Season Invitational 2026", config.tournamentNameKeywords), ["International"]);
+  assert.equal(isInternationalSeries({ tournamentName: "LCK CL 2026 Spring" }, config), false);
+  assert.equal(isInternationalSeries({ tournamentCategories: ["International"] }, config), true);
+});
+
+test("series discovery follows every allSeries cursor page", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const cursors = [];
+  globalThis.fetch = async (_url, init) => {
+    const { variables } = JSON.parse(init.body);
+    cursors.push(variables.after);
+    const page = cursors.length;
+    return new Response(JSON.stringify({
+      data: {
+        allSeries: {
+          edges: [{
+            node: {
+              id: `series-${page}`,
+              type: "ESPORTS",
+              tournament: { id: "tournament-1", name: "LCK 2026" },
+              startTimeScheduled: `2026-01-0${page}T00:00:00Z`,
+              teams: [],
+            },
+          }],
+          pageInfo: { endCursor: `cursor-${page}`, hasNextPage: page === 1 },
+        },
+      },
+    }), { headers: { "content-type": "application/json" } });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const series = await fetchSeriesForTournament({
+    id: "tournament-1",
+    name: "LCK 2026",
+    categories: ["LCK"],
+  }, config);
+
+  assert.deepEqual(cursors, [null, "cursor-1"]);
+  assert.deepEqual(series.map((item) => item.id), ["series-1", "series-2"]);
 });
 
 test("daily collection includes only scheduled series in the recent window", () => {

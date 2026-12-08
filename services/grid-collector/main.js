@@ -10,6 +10,7 @@ import {
   discoverTargetTournaments,
   fetchSeriesForTournament,
   GridNoLicenseError,
+  isInternationalSeries,
   isWithinDailyWindow,
   loadCollectedSeries,
   loadNoLicenseSeries,
@@ -65,12 +66,20 @@ async function collectMatches(config, { daily = false } = {}) {
   const collectedIds = await loadCollectedSeries();
   for (const id of await loadProcessedSeriesIds()) collectedIds.add(id);
   const noLicenseSeries = await loadNoLicenseSeries();
-  for (const id of noLicenseSeries.keys()) collectedIds.add(id);
   const seriesById = new Map();
   for (const tournament of tournaments) {
     const series = await fetchSeriesForTournament(tournament, config);
     series.forEach((item) => seriesById.set(item.id, item));
   }
+  let removedDomesticNoLicense = false;
+  for (const [id, entry] of noLicenseSeries) {
+    if (!isInternationalSeries(seriesById.get(id) || entry, config)) {
+      noLicenseSeries.delete(id);
+      removedDomesticNoLicense = true;
+    }
+  }
+  if (removedDomesticNoLicense) await saveNoLicenseSeries(noLicenseSeries);
+  for (const id of noLicenseSeries.keys()) collectedIds.add(id);
 
   const candidates = [...seriesById.values()]
     .filter((series) => !collectedIds.has(series.id) && !isScheduledInFuture(series))
@@ -120,16 +129,21 @@ async function collectMatches(config, { daily = false } = {}) {
       }
     } catch (error) {
       if (error instanceof GridNoLicenseError) {
-        noLicenseSeries.set(series.id, {
-          tournamentId: series.tournamentId,
-          tournamentName: series.tournamentName,
-          httpStatus: error.status,
-          skippedAt: new Date().toISOString(),
-        });
-        collectedIds.add(series.id);
-        await saveNoLicenseSeries(noLicenseSeries);
-        skipped += 1;
-        console.warn(`[Skipped - No License] ${label} (HTTP ${error.status})`);
+        if (isInternationalSeries(series, config)) {
+          noLicenseSeries.set(series.id, {
+            tournamentId: series.tournamentId,
+            tournamentName: series.tournamentName,
+            httpStatus: error.status,
+            skippedAt: new Date().toISOString(),
+          });
+          collectedIds.add(series.id);
+          await saveNoLicenseSeries(noLicenseSeries);
+          skipped += 1;
+          console.warn(`[Skipped - No License] ${label} (HTTP ${error.status})`);
+        } else {
+          failed += 1;
+          console.error(`[No License - retry on next backfill] ${label} (HTTP ${error.status})`);
+        }
         continue;
       }
       failed += 1;
@@ -149,6 +163,16 @@ async function collectMatches(config, { daily = false } = {}) {
 async function reparse(config) {
   const rawSeries = await listRawSeries();
   const noLicenseSeries = await loadNoLicenseSeries();
+  const rawSeriesById = new Map(rawSeries.map(({ series }) => [series.id, series]));
+  let removedDomesticNoLicense = false;
+  for (const [id] of noLicenseSeries) {
+    const series = rawSeriesById.get(id);
+    if (series && !isInternationalSeries(series, config)) {
+      noLicenseSeries.delete(id);
+      removedDomesticNoLicense = true;
+    }
+  }
+  if (removedDomesticNoLicense) await saveNoLicenseSeries(noLicenseSeries);
   const matches = [];
   let parsedSeries = 0;
   let skipped = 0;
@@ -165,7 +189,7 @@ async function reparse(config) {
         if (error.code !== "ENOENT") throw error;
       }
 
-      if (!parsed?.completed && noLicenseSeries.has(series.id)) {
+      if (!parsed?.completed && noLicenseSeries.has(series.id) && isInternationalSeries(series, config)) {
         console.warn(`[Skipped - No License] ${label} (cached HTTP ${noLicenseSeries.get(series.id).httpStatus})`);
         skipped += 1;
         continue;
@@ -206,15 +230,20 @@ async function reparse(config) {
       console.log(`[${index + 1}/${rawSeries.length}] Reparsed ${parsed.matches.length} game(s): ${label}`);
     } catch (error) {
       if (error instanceof GridNoLicenseError) {
-        noLicenseSeries.set(series.id, {
-          tournamentId: series.tournamentId,
-          tournamentName: series.tournamentName,
-          httpStatus: error.status,
-          skippedAt: new Date().toISOString(),
-        });
-        await saveNoLicenseSeries(noLicenseSeries);
-        skipped += 1;
-        console.warn(`[Skipped - No License] ${label} (HTTP ${error.status})`);
+        if (isInternationalSeries(series, config)) {
+          noLicenseSeries.set(series.id, {
+            tournamentId: series.tournamentId,
+            tournamentName: series.tournamentName,
+            httpStatus: error.status,
+            skippedAt: new Date().toISOString(),
+          });
+          await saveNoLicenseSeries(noLicenseSeries);
+          skipped += 1;
+          console.warn(`[Skipped - No License] ${label} (HTTP ${error.status})`);
+        } else {
+          failed += 1;
+          console.error(`[No License - retry on next backfill] ${label} (HTTP ${error.status})`);
+        }
         continue;
       }
       failed += 1;
