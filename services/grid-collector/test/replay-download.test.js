@@ -38,7 +38,7 @@ test("replay endpoint authenticates, validates listed ready ROFL and streams wit
   globalThis.fetch = async (input, init = {}) => {
     const requestUrl = new URL(String(input));
     const headers = new Headers(init.headers);
-    calls.push({ url: requestUrl, headers, method: init.method });
+    calls.push({ url: requestUrl, headers, method: init.method, redirect: init.redirect });
     if (requestUrl.pathname.endsWith("/file-download/list/series-1")) {
       return new Response(JSON.stringify({
         files: [{
@@ -71,7 +71,10 @@ test("replay endpoint authenticates, validates listed ready ROFL and streams wit
   assert.equal(calls.length, 3);
   assert.equal(calls[0].headers.get("x-api-key"), GRID_API_KEY);
   assert.equal(calls[1].headers.get("x-api-key"), GRID_API_KEY);
+  assert.equal(calls[0].redirect, "manual");
+  assert.equal(calls[1].redirect, "manual");
   assert.equal(calls[2].method, "GET");
+  assert.equal(calls[2].redirect, "manual");
   assert.equal(Array.from(calls[2].headers).length, 0);
 });
 

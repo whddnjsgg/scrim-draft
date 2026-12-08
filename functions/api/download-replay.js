@@ -102,7 +102,7 @@ export async function onRequestGet(context) {
     const listResponse = await fetch(listUrl, {
       method: "GET",
       headers: { "x-api-key": apiKey, accept: "application/json" },
-      redirect: "error",
+      redirect: "manual",
     });
     failureStatus = listResponse.status;
     if (listResponse.status === 404) {
