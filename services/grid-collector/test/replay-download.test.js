@@ -62,7 +62,7 @@ test("replay endpoint authenticates, validates listed ready ROFL and streams wit
   );
   const response = await onRequestGet({
     request,
-    env: { SESSION_SECRET, GRID_API_KEY, GRID_BASE_URL: "https://api.grid.gg" },
+    env: { SESSION_SECRET, GRID_API_KEY: ` \n${GRID_API_KEY}\r\n `, GRID_BASE_URL: "https://api.grid.gg" },
   });
 
   assert.equal(response.status, 200);
@@ -122,6 +122,30 @@ test("replay endpoint returns upstream phase and status without exposing replay 
     assert.doesNotMatch(JSON.stringify(body), /private-signed-url|test-grid-api-key/);
   }
 
+});
+
+test("replay endpoint exposes sanitized details when listing fails before an HTTP response", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  globalThis.fetch = async () => {
+    throw new Error(`Invalid header value for ${GRID_API_KEY} at https://cdn.example/replay?signature=secret`);
+  };
+
+  const request = new Request(
+    "https://scrim.example/api/download-replay?seriesId=series-1&fileId=replay-riot-game-1",
+    { headers: { Cookie: await sessionCookie() } },
+  );
+  const response = await onRequestGet({
+    request,
+    env: { SESSION_SECRET, GRID_API_KEY: ` ${GRID_API_KEY}\n`, GRID_BASE_URL: "https://api.grid.gg" },
+  });
+  const body = await response.json();
+
+  assert.equal(response.status, 502);
+  assert.equal(body.phase, "listing");
+  assert.equal(body.status, null);
+  assert.match(body.details, /Invalid header value/);
+  assert.doesNotMatch(JSON.stringify(body), /test-grid-api-key|cdn\.example|signature=secret/);
 });
 
 test("replay endpoint rejects invalid identifiers before contacting GRID", async (t) => {

@@ -66,17 +66,26 @@ async function downloadFromGrid(url, apiKey) {
   throw error;
 }
 
-function replayFailure(error, phase, status, responseStatus = 502) {
+function replayFailure(error, phase, status, responseStatus = 502, details) {
   console.error(`${error} (phase: ${phase}, HTTP status: ${status ?? "unavailable"}).`);
-  return jsonResponse({ error, phase, status }, responseStatus);
+  const body = { error, phase, status };
+  if (details) body.details = details;
+  return jsonResponse(body, responseStatus);
+}
+
+function safeErrorMessage(error, apiKey) {
+  let message = typeof error?.message === "string" ? error.message : "Unknown error.";
+  if (apiKey) message = message.split(apiKey).join("[REDACTED]");
+  return message.replace(/https?:\/\/[^\s"'<>]+/gi, "[URL redacted]");
 }
 
 export async function onRequestGet(context) {
   const request = context.request;
   const env = context.env;
+  const apiKey = String(env.GRID_API_KEY || "").trim();
   const user = await readSession(request, env);
   if (!user) return jsonResponse({ error: "Authentication required." }, 401);
-  if (!env.GRID_API_KEY) return jsonResponse({ error: "GRID replay downloads are not configured." }, 503);
+  if (!apiKey) return jsonResponse({ error: "GRID replay downloads are not configured." }, 503);
 
   const url = new URL(request.url);
   const seriesId = url.searchParams.get("seriesId") || "";
@@ -92,7 +101,7 @@ export async function onRequestGet(context) {
     const listUrl = `${base}/file-download/list/${encodeURIComponent(seriesId)}`;
     const listResponse = await fetch(listUrl, {
       method: "GET",
-      headers: { "x-api-key": env.GRID_API_KEY, accept: "application/json" },
+      headers: { "x-api-key": apiKey, accept: "application/json" },
       redirect: "error",
     });
     failureStatus = listResponse.status;
@@ -115,7 +124,7 @@ export async function onRequestGet(context) {
 
     phase = "download";
     failureStatus = null;
-    const response = await downloadFromGrid(fileUrl, env.GRID_API_KEY);
+    const response = await downloadFromGrid(fileUrl, apiKey);
     failureStatus = response.status;
     if (!response.ok || !response.body) {
       await response.body?.cancel();
@@ -133,10 +142,18 @@ export async function onRequestGet(context) {
     });
   } catch (error) {
     const status = error?.httpStatus ?? failureStatus;
+    const details = status === null || status === undefined
+      ? safeErrorMessage(error, apiKey)
+      : undefined;
+    const message = phase === "listing"
+      ? "Could not retrieve the GRID replay file."
+      : "Could not download the GRID replay file.";
     return replayFailure(
-      phase === "listing" ? "Could not retrieve the GRID replay file." : "Could not download the GRID replay file.",
+      message,
       phase,
       status,
+      502,
+      details,
     );
   }
 }
