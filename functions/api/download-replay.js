@@ -30,6 +30,61 @@ function safeFileName(value) {
   return safe.toLowerCase().endsWith(".rofl") ? safe : "";
 }
 
+function logExternalStorageAuthFailure(response, hostname) {
+  if ([401, 403].includes(response.status)) {
+    console.warn(`Replay storage authorization failed (host: ${hostname}, HTTP ${response.status}); not retrying with GRID credentials.`);
+  }
+}
+
+async function downloadFromStorage(url, apiKey) {
+  let currentUrl = new URL(url);
+  if (currentUrl.protocol === "http:" && isGridHost(currentUrl.hostname)) currentUrl.protocol = "https:";
+  if (currentUrl.protocol !== "https:" || currentUrl.username || currentUrl.password) {
+    throw new Error("GRID replay redirected to an unsafe storage URL.");
+  }
+
+  if (!isGridHost(currentUrl.hostname)) {
+    const response = await fetch(currentUrl, { method: "GET", redirect: "follow" });
+    logExternalStorageAuthFailure(response, currentUrl.hostname);
+    return response;
+  }
+
+  let lastRedirectStatus = null;
+  for (let redirects = 0; redirects <= 5; redirects += 1) {
+    const response = await fetch(currentUrl, {
+      method: "GET",
+      headers: { "x-api-key": apiKey },
+      redirect: "manual",
+    });
+    if (!REDIRECT_STATUSES.has(response.status)) return response;
+
+    lastRedirectStatus = response.status;
+    const location = response.headers.get("location");
+    if (!location) return response;
+
+    await response.body?.cancel();
+    const nextUrl = new URL(location, currentUrl);
+    if (nextUrl.protocol !== "https:" || nextUrl.username || nextUrl.password) {
+      const error = new Error("GRID replay redirected to an unsafe storage URL.");
+      error.httpStatus = response.status;
+      throw error;
+    }
+
+    if (isGridHost(nextUrl.hostname)) {
+      currentUrl = nextUrl;
+      continue;
+    }
+
+    const storageResponse = await fetch(nextUrl, { method: "GET", redirect: "follow" });
+    logExternalStorageAuthFailure(storageResponse, nextUrl.hostname);
+    return storageResponse;
+  }
+
+  const error = new Error("GRID replay storage redirect limit exceeded.");
+  error.httpStatus = lastRedirectStatus;
+  throw error;
+}
+
 async function downloadFromGrid(url, apiKey) {
   const gridUrl = new URL(url);
   if (gridUrl.protocol === "http:" && isGridHost(gridUrl.hostname)) gridUrl.protocol = "https:";
@@ -51,21 +106,13 @@ async function downloadFromGrid(url, apiKey) {
   if (!location) return { response, downloadStep: "grid-download" };
 
   await response.body?.cancel();
-  const storageUrl = new URL(location, gridUrl);
-  if (storageUrl.protocol !== "https:" || storageUrl.username || storageUrl.password) {
-    const error = new Error("GRID replay redirected to an unsafe URL.");
-    error.httpStatus = response.status;
-    throw error;
-  }
-
   try {
-    const storageResponse = await fetch(storageUrl, {
-      method: "GET",
-      redirect: "follow",
-    });
+    const storageUrl = new URL(location, gridUrl);
+    const storageResponse = await downloadFromStorage(storageUrl, apiKey);
     return { response: storageResponse, downloadStep: "storage-redirect" };
   } catch (error) {
     const stageError = new Error(error?.message || "Storage redirect request failed.");
+    stageError.httpStatus = error?.httpStatus;
     stageError.downloadStep = "storage-redirect";
     throw stageError;
   }
