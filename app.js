@@ -2360,8 +2360,9 @@ function makeDraftArchiveCard(record, showDatePatch = false) {
   center.append(game, versus);
   const secondPickTeam = makeDraftArchiveTeam(teams[secondPickSide].name, secondPickSide, teams[secondPickSide].result, "후픽");
   header.append(firstPickTeam, center, secondPickTeam);
+  let replayButton = null;
   if (record.source === "GRID") {
-    const replayButton = document.createElement("a");
+    replayButton = document.createElement("a");
     replayButton.className = `draft-archive-replay-download${record.replayFile ? "" : " disabled"}`;
     replayButton.textContent = record.replayFile ? "리플레이 다운로드" : "리플레이 없음";
     replayButton.setAttribute("aria-disabled", String(!record.replayFile));
@@ -2375,7 +2376,6 @@ function makeDraftArchiveCard(record, showDatePatch = false) {
     } else {
       replayButton.tabIndex = -1;
     }
-    header.appendChild(replayButton);
   }
   if (showDatePatch) {
     const datePatch = document.createElement("div");
@@ -2428,6 +2428,12 @@ function makeDraftArchiveCard(record, showDatePatch = false) {
   });
   table.appendChild(body);
   card.append(header, table);
+  if (replayButton) {
+    const footer = document.createElement("footer");
+    footer.className = "draft-archive-footer";
+    footer.appendChild(replayButton);
+    card.appendChild(footer);
+  }
   return card;
 }
 
