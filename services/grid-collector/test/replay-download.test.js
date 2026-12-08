@@ -38,7 +38,7 @@ test("replay endpoint authenticates, validates listed ready ROFL and streams wit
   globalThis.fetch = async (input, init = {}) => {
     const requestUrl = new URL(String(input));
     const headers = new Headers(init.headers);
-    calls.push({ url: requestUrl, headers });
+    calls.push({ url: requestUrl, headers, method: init.method });
     if (requestUrl.pathname.endsWith("/file-download/list/series-1")) {
       return new Response(JSON.stringify({
         files: [{
@@ -71,7 +71,57 @@ test("replay endpoint authenticates, validates listed ready ROFL and streams wit
   assert.equal(calls.length, 3);
   assert.equal(calls[0].headers.get("x-api-key"), GRID_API_KEY);
   assert.equal(calls[1].headers.get("x-api-key"), GRID_API_KEY);
-  assert.equal(calls[2].headers.has("x-api-key"), false);
+  assert.equal(calls[2].method, "GET");
+  assert.equal(Array.from(calls[2].headers).length, 0);
+});
+
+test("replay endpoint returns upstream phase and status without exposing replay URLs", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const failures = [
+    { phase: "listing", status: 503 },
+    { phase: "download", status: 403 },
+  ];
+
+  for (const failure of failures) {
+    globalThis.fetch = async (input) => {
+      const requestUrl = new URL(String(input));
+      if (requestUrl.pathname.endsWith("/file-download/list/series-1")) {
+        if (failure.phase === "listing") return new Response("unavailable", { status: failure.status });
+        return new Response(JSON.stringify({
+          files: [{
+            id: "replay-riot-game-1",
+            fileName: "replay_riot_series-1_1.rofl",
+            status: "ready",
+            fullURL: "https://api.grid.gg/file-download/private-signed-url",
+          }],
+        }), { headers: { "content-type": "application/json" } });
+      }
+      if (requestUrl.hostname === "api.grid.gg") {
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://cdn.example/private-signed-url" },
+        });
+      }
+      return new Response("forbidden", { status: failure.status });
+    };
+
+    const request = new Request(
+      "https://scrim.example/api/download-replay?seriesId=series-1&fileId=replay-riot-game-1",
+      { headers: { Cookie: await sessionCookie() } },
+    );
+    const response = await onRequestGet({
+      request,
+      env: { SESSION_SECRET, GRID_API_KEY, GRID_BASE_URL: "https://api.grid.gg" },
+    });
+    const body = await response.json();
+
+    assert.equal(response.status, 502);
+    assert.equal(body.phase, failure.phase);
+    assert.equal(body.status, failure.status);
+    assert.doesNotMatch(JSON.stringify(body), /private-signed-url|test-grid-api-key/);
+  }
+
 });
 
 test("replay endpoint rejects invalid identifiers before contacting GRID", async (t) => {
