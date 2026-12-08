@@ -43,10 +43,12 @@ async function downloadFromGrid(url, apiKey) {
     headers: { "x-api-key": apiKey },
     redirect: "manual",
   });
-  if (!REDIRECT_STATUSES.has(response.status)) return response;
+  if (!REDIRECT_STATUSES.has(response.status)) {
+    return { response, downloadStep: "grid-download" };
+  }
 
   const location = response.headers.get("location");
-  if (!location) return response;
+  if (!location) return { response, downloadStep: "grid-download" };
 
   await response.body?.cancel();
   const storageUrl = new URL(location, gridUrl);
@@ -56,17 +58,25 @@ async function downloadFromGrid(url, apiKey) {
     throw error;
   }
 
-  return fetch(storageUrl, {
-    method: "GET",
-    redirect: "follow",
-  });
+  try {
+    const storageResponse = await fetch(storageUrl, {
+      method: "GET",
+      redirect: "follow",
+    });
+    return { response: storageResponse, downloadStep: "storage-redirect" };
+  } catch (error) {
+    const stageError = new Error(error?.message || "Storage redirect request failed.");
+    stageError.downloadStep = "storage-redirect";
+    throw stageError;
+  }
 }
 
-function replayFailure(error, phase, status, responseStatus = 502, details, errorBody) {
+function replayFailure(error, phase, status, responseStatus = 502, details, errorBody, downloadStep) {
   console.error(`${error} (phase: ${phase}, HTTP status: ${status ?? "unavailable"}).`);
   const body = { error, phase, status };
   if (details) body.details = details;
   if (errorBody !== undefined) body.errorBody = errorBody;
+  if (downloadStep) body.downloadStep = downloadStep;
   return jsonResponse(body, responseStatus);
 }
 
@@ -144,6 +154,7 @@ export async function onRequestGet(context) {
 
   let phase = "listing";
   let failureStatus = null;
+  let downloadStep = null;
   try {
     const base = gridBaseUrl(env);
     const listUrl = `${base}/file-download/list/${encodeURIComponent(seriesId)}`;
@@ -171,8 +182,11 @@ export async function onRequestGet(context) {
     }
 
     phase = "download";
+    downloadStep = "grid-download";
     failureStatus = null;
-    const response = await downloadFromGrid(fileUrl, apiKey);
+    const downloadResult = await downloadFromGrid(fileUrl, apiKey);
+    downloadStep = downloadResult.downloadStep;
+    const response = downloadResult.response;
     failureStatus = response.status;
     if (!response.ok || !response.body) {
       const errorBody = await readErrorBody(response, apiKey);
@@ -183,6 +197,7 @@ export async function onRequestGet(context) {
         502,
         undefined,
         errorBody,
+        downloadStep,
       );
     }
 
@@ -209,6 +224,8 @@ export async function onRequestGet(context) {
       status,
       502,
       details,
+      undefined,
+      phase === "download" ? error?.downloadStep || downloadStep : undefined,
     );
   }
 }

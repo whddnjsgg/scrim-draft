@@ -120,7 +120,8 @@ test("replay endpoint returns upstream phase and status without exposing replay 
   t.after(() => { globalThis.fetch = originalFetch; });
   const failures = [
     { phase: "listing", status: 503 },
-    { phase: "download", status: 403 },
+    { phase: "download", downloadStep: "grid-download", status: 401 },
+    { phase: "download", downloadStep: "storage-redirect", status: 403 },
   ];
 
   for (const failure of failures) {
@@ -138,6 +139,9 @@ test("replay endpoint returns upstream phase and status without exposing replay 
         }), { headers: { "content-type": "application/json" } });
       }
       if (requestUrl.hostname === "api.grid.gg") {
+        if (failure.downloadStep === "grid-download") {
+          return new Response("Unauthorized", { status: failure.status });
+        }
         return new Response(null, {
           status: 302,
           headers: { location: "https://cdn.example/private-signed-url" },
@@ -164,11 +168,13 @@ test("replay endpoint returns upstream phase and status without exposing replay 
     assert.equal(response.status, 502);
     assert.equal(body.phase, failure.phase);
     assert.equal(body.status, failure.status);
+    if (failure.downloadStep) assert.equal(body.downloadStep, failure.downloadStep);
     assert.doesNotMatch(JSON.stringify(body), /private-signed-url|test-grid-api-key/);
-    if (failure.phase === "download") {
+    if (failure.downloadStep === "storage-redirect") {
       assert.match(body.errorBody, /AccessDenied/);
       assert.doesNotMatch(body.errorBody, /test-grid-api-key|sensitive-token|cdn\.example|private-signature/);
     }
+    if (failure.downloadStep === "grid-download") assert.equal(body.errorBody, "Unauthorized");
   }
 
 });
