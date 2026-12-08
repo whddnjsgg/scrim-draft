@@ -45,7 +45,7 @@ test("replay endpoint authenticates, validates listed ready ROFL and streams wit
           id: "replay-riot-game-1",
           fileName: "replay_riot_series-1_1.rofl",
           status: "ready",
-          fullURL: "https://api.grid.gg/file-download/replay-1",
+          fullURL: "http://api.grid.gg/file-download/replay-1",
         }],
       }), { headers: { "content-type": "application/json" } });
     }
@@ -71,6 +71,7 @@ test("replay endpoint authenticates, validates listed ready ROFL and streams wit
   assert.equal(calls.length, 3);
   assert.equal(calls[0].headers.get("x-api-key"), GRID_API_KEY);
   assert.equal(calls[1].headers.get("x-api-key"), GRID_API_KEY);
+  assert.equal(calls[1].url.protocol, "https:");
   assert.equal(calls[0].redirect, "manual");
   assert.equal(calls[1].redirect, "manual");
   assert.equal(calls[2].method, "GET");
@@ -142,7 +143,12 @@ test("replay endpoint returns upstream phase and status without exposing replay 
           headers: { location: "https://cdn.example/private-signed-url" },
         });
       }
-      return new Response("forbidden", { status: failure.status });
+      return new Response(JSON.stringify({
+        error: "AccessDenied",
+        apiKey: GRID_API_KEY,
+        authorization: "Bearer sensitive-token",
+        source: "https://cdn.example/replay?signature=private-signature",
+      }), { status: failure.status });
     };
 
     const request = new Request(
@@ -159,6 +165,10 @@ test("replay endpoint returns upstream phase and status without exposing replay 
     assert.equal(body.phase, failure.phase);
     assert.equal(body.status, failure.status);
     assert.doesNotMatch(JSON.stringify(body), /private-signed-url|test-grid-api-key/);
+    if (failure.phase === "download") {
+      assert.match(body.errorBody, /AccessDenied/);
+      assert.doesNotMatch(body.errorBody, /test-grid-api-key|sensitive-token|cdn\.example|private-signature/);
+    }
   }
 
 });

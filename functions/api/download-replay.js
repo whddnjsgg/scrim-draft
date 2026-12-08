@@ -32,7 +32,9 @@ function safeFileName(value) {
 
 async function downloadFromGrid(url, apiKey) {
   const gridUrl = new URL(url);
-  if (gridUrl.protocol !== "https:" || !isGridHost(gridUrl.hostname)) {
+  if (gridUrl.protocol === "http:" && isGridHost(gridUrl.hostname)) gridUrl.protocol = "https:";
+  if (gridUrl.protocol !== "https:" || !isGridHost(gridUrl.hostname)
+    || gridUrl.username || gridUrl.password) {
     throw new Error("GRID returned a replay URL outside the trusted HTTPS GRID domain.");
   }
 
@@ -60,17 +62,69 @@ async function downloadFromGrid(url, apiKey) {
   });
 }
 
-function replayFailure(error, phase, status, responseStatus = 502, details) {
+function replayFailure(error, phase, status, responseStatus = 502, details, errorBody) {
   console.error(`${error} (phase: ${phase}, HTTP status: ${status ?? "unavailable"}).`);
   const body = { error, phase, status };
   if (details) body.details = details;
+  if (errorBody !== undefined) body.errorBody = errorBody;
   return jsonResponse(body, responseStatus);
 }
 
+function sanitizeSensitiveText(value, apiKey) {
+  let text = String(value);
+  if (apiKey) text = text.split(apiKey).join("[REDACTED]");
+  return text
+    .replace(/("(?:x-api-key|api[_-]?key|access[_-]?token|token|secret|signature|authorization)"\s*:\s*)"[^"]*"/gi, '$1"[REDACTED]"')
+    .replace(/\b(x-api-key|api[_-]?key|access[_-]?token|token|secret|signature|authorization)\s*[:=]\s*["']?[^"',\s}]+/gi, "$1: [REDACTED]")
+    .replace(/https?:\/\/[^\s"'<>]+/gi, "[URL redacted]");
+}
+
 function safeErrorMessage(error, apiKey) {
-  let message = typeof error?.message === "string" ? error.message : "Unknown error.";
-  if (apiKey) message = message.split(apiKey).join("[REDACTED]");
-  return message.replace(/https?:\/\/[^\s"'<>]+/gi, "[URL redacted]");
+  return sanitizeSensitiveText(
+    typeof error?.message === "string" ? error.message : "Unknown error.",
+    apiKey,
+  );
+}
+
+async function readErrorBody(response, apiKey) {
+  if (!response.body) return "";
+
+  const reader = response.body.getReader();
+  const chunks = [];
+  const maxBytes = 4096;
+  let byteLength = 0;
+  let truncated = false;
+  try {
+    while (byteLength < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const remaining = maxBytes - byteLength;
+      if (value.byteLength > remaining) {
+        chunks.push(value.subarray(0, remaining));
+        byteLength += remaining;
+        truncated = true;
+        await reader.cancel();
+        break;
+      }
+      chunks.push(value);
+      byteLength += value.byteLength;
+      if (byteLength === maxBytes) {
+        truncated = true;
+        await reader.cancel();
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const bytes = new Uint8Array(byteLength);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  const text = sanitizeSensitiveText(new TextDecoder().decode(bytes), apiKey);
+  return truncated ? `${text} [truncated]` : text;
 }
 
 export async function onRequestGet(context) {
@@ -121,8 +175,15 @@ export async function onRequestGet(context) {
     const response = await downloadFromGrid(fileUrl, apiKey);
     failureStatus = response.status;
     if (!response.ok || !response.body) {
-      await response.body?.cancel();
-      return replayFailure("Could not download the GRID replay file.", phase, response.status);
+      const errorBody = await readErrorBody(response, apiKey);
+      return replayFailure(
+        "Could not download the GRID replay file.",
+        phase,
+        response.status,
+        502,
+        undefined,
+        errorBody,
+      );
     }
 
     return new Response(response.body, {
