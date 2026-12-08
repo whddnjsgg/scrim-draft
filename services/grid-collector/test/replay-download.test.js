@@ -74,8 +74,44 @@ test("replay endpoint authenticates, validates listed ready ROFL and streams wit
   assert.equal(calls[0].redirect, "manual");
   assert.equal(calls[1].redirect, "manual");
   assert.equal(calls[2].method, "GET");
-  assert.equal(calls[2].redirect, "manual");
+  assert.equal(calls[2].redirect, "follow");
   assert.equal(Array.from(calls[2].headers).length, 0);
+});
+
+test("replay endpoint streams a direct GRID 200 response", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const requestUrl = new URL(String(input));
+    calls.push({ requestUrl, headers: new Headers(init.headers), redirect: init.redirect });
+    if (requestUrl.pathname.endsWith("/file-download/list/series-1")) {
+      return new Response(JSON.stringify({
+        files: [{
+          id: "replay-riot-game-1",
+          fileName: "replay_riot_series-1_1.rofl",
+          status: "ready",
+          fullURL: "https://api.grid.gg/file-download/replay-1",
+        }],
+      }), { headers: { "content-type": "application/json" } });
+    }
+    return new Response("direct replay bytes");
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  const request = new Request(
+    "https://scrim.example/api/download-replay?seriesId=series-1&fileId=replay-riot-game-1",
+    { headers: { Cookie: await sessionCookie() } },
+  );
+  const response = await onRequestGet({
+    request,
+    env: { SESSION_SECRET, GRID_API_KEY, GRID_BASE_URL: "https://api.grid.gg" },
+  });
+
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), "direct replay bytes");
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].headers.get("x-api-key"), GRID_API_KEY);
+  assert.equal(calls[1].redirect, "manual");
 });
 
 test("replay endpoint returns upstream phase and status without exposing replay URLs", async (t) => {

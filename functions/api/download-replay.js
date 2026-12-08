@@ -1,7 +1,7 @@
 import { jsonResponse, readSession } from "../_shared/auth.js";
 
 const GRID_HOST = /(^|\.)grid\.gg$/i;
-const REDIRECT_STATUSES = new Set([301, 302, 307, 308]);
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 function isGridHost(hostname) {
   return GRID_HOST.test(hostname);
@@ -31,39 +31,33 @@ function safeFileName(value) {
 }
 
 async function downloadFromGrid(url, apiKey) {
-  let currentUrl = new URL(url);
-  if (currentUrl.protocol !== "https:" || !isGridHost(currentUrl.hostname)) {
+  const gridUrl = new URL(url);
+  if (gridUrl.protocol !== "https:" || !isGridHost(gridUrl.hostname)) {
     throw new Error("GRID returned a replay URL outside the trusted HTTPS GRID domain.");
   }
 
-  let lastRedirectStatus = null;
-  for (let redirects = 0; redirects <= 5; redirects += 1) {
-    const response = await fetch(currentUrl, {
-      method: "GET",
-      ...(redirects === 0 ? { headers: { "x-api-key": apiKey } } : {}),
-      redirect: "manual",
-    });
-    if (!REDIRECT_STATUSES.has(response.status)) return response;
+  const response = await fetch(gridUrl, {
+    method: "GET",
+    headers: { "x-api-key": apiKey },
+    redirect: "manual",
+  });
+  if (!REDIRECT_STATUSES.has(response.status)) return response;
 
-    lastRedirectStatus = response.status;
-    const location = response.headers.get("location");
-    if (!location) {
-      const error = new Error("GRID replay redirect did not include a location.");
-      error.httpStatus = response.status;
-      throw error;
-    }
-    await response.body?.cancel();
-    const nextUrl = new URL(location, currentUrl);
-    if (nextUrl.protocol !== "https:" || nextUrl.username || nextUrl.password) {
-      const error = new Error("GRID replay redirected to an unsafe URL.");
-      error.httpStatus = response.status;
-      throw error;
-    }
-    currentUrl = nextUrl;
+  const location = response.headers.get("location");
+  if (!location) return response;
+
+  await response.body?.cancel();
+  const storageUrl = new URL(location, gridUrl);
+  if (storageUrl.protocol !== "https:" || storageUrl.username || storageUrl.password) {
+    const error = new Error("GRID replay redirected to an unsafe URL.");
+    error.httpStatus = response.status;
+    throw error;
   }
-  const error = new Error("GRID replay download exceeded the redirect limit.");
-  error.httpStatus = lastRedirectStatus;
-  throw error;
+
+  return fetch(storageUrl, {
+    method: "GET",
+    redirect: "follow",
+  });
 }
 
 function replayFailure(error, phase, status, responseStatus = 502, details) {
