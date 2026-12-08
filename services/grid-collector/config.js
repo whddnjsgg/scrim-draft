@@ -78,3 +78,8 @@ export function gridGraphqlUrl() {
   const base = gridBaseUrl();
   return base.endsWith("/central-data/graphql") ? base : `${base}/central-data/graphql`;
 }
+
+export function gridSeriesStateUrl() {
+  const base = gridBaseUrl();
+  return `${base}/live-data-feed/series-state/graphql`;
+}

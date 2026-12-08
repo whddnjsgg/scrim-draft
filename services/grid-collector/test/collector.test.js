@@ -6,6 +6,7 @@ import test from "node:test";
 import {
   classifyGridFile,
   downloadFile,
+  fetchSeriesState,
   fetchSeriesForTournament,
   gameNumberForGridFile,
   GridNoLicenseError,
@@ -76,6 +77,39 @@ test("series discovery follows every allSeries cursor page", async (t) => {
   assert.deepEqual(series.map((item) => item.id), ["series-1", "series-2"]);
 });
 
+test("Series State fallback requests game drafts from the dedicated GraphQL endpoint", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const originalApiKey = process.env.GRID_API_KEY;
+  process.env.GRID_API_KEY = "test-key";
+  let requestUrl;
+  let requestBody;
+  globalThis.fetch = async (url, init) => {
+    requestUrl = String(url);
+    requestBody = JSON.parse(init.body);
+    return new Response(JSON.stringify({
+      data: {
+        seriesState: {
+          id: "series-1",
+          startedAt: "2026-04-10T10:00:00Z",
+          games: [],
+        },
+      },
+    }), { headers: { "content-type": "application/json" } });
+  };
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    if (originalApiKey === undefined) delete process.env.GRID_API_KEY;
+    else process.env.GRID_API_KEY = originalApiKey;
+  });
+
+  const state = await fetchSeriesState("series-1", config);
+
+  assert.match(requestUrl, /\/live-data-feed\/series-state\/graphql$/);
+  assert.equal(requestBody.variables.seriesId, "series-1");
+  assert.match(requestBody.query, /draftActions/);
+  assert.equal(state.id, "series-1");
+});
+
 test("daily collection includes only scheduled series in the recent window", () => {
   const now = Date.parse("2026-06-10T12:00:00Z");
   assert.equal(isWithinDailyWindow({ startTimeScheduled: "2026-06-07T12:00:00Z" }, now, 3), true);
@@ -123,7 +157,7 @@ test("completed State JSON produces ordered draft actions and pick positions", (
   draftActions[1].draftable = { id: "Yasuo", name: "Yasuo" };
   draftActions[6].draftable = { id: "MissFortune", name: "Miss Fortune" };
 
-  const parsed = parseSeriesState({
+  const state = {
     seriesState: {
       games: [{
         sequenceNumber: 1,
@@ -136,7 +170,8 @@ test("completed State JSON produces ordered draft actions and pick positions", (
         draftActions,
       }],
     },
-  }, {
+  };
+  const metadata = {
     id: "series-1",
     tournamentId: "tournament-1",
     tournamentName: "LCK 2026",
@@ -148,9 +183,17 @@ test("completed State JSON produces ordered draft actions and pick positions", (
       kind: "replay",
       status: "ready",
     }],
+  };
+  const parsed = parseSeriesState(state, metadata);
+  const fallbackParsed = parseSeriesState(state, {
+    id: "series-1",
+    tournamentId: "tournament-1",
+    tournamentName: "LCK 2026",
   });
 
   assert.equal(parsed.completed, true);
+  assert.equal(fallbackParsed.completed, true);
+  assert.equal(fallbackParsed.matches[0].replayFile, null);
   assert.equal(parsed.matches[0].date, "2026-04-10");
   assert.equal(parsed.matches[0].patchVersion, "26.7");
   assert.equal(parsed.matches[0].winnerSide, "BLUE");

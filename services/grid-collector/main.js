@@ -8,6 +8,7 @@ import {
 import {
   collectSeriesFiles,
   discoverTargetTournaments,
+  fetchSeriesState,
   fetchSeriesForTournament,
   GridNoLicenseError,
   isInternationalSeries,
@@ -22,6 +23,7 @@ import {
   loadProcessedSeriesIds,
   mergeProcessedMatches,
   parseSeriesDirectory,
+  parseSeriesState,
 } from "./parser.js";
 import { verifyProcessedData } from "./verify.js";
 
@@ -141,8 +143,23 @@ async function collectMatches(config, { daily = false } = {}) {
           skipped += 1;
           console.warn(`[Skipped - No License] ${label} (HTTP ${error.status})`);
         } else {
-          failed += 1;
-          console.error(`[No License - retry on next backfill] ${label} (HTTP ${error.status})`);
+          try {
+            const state = await fetchSeriesState(series.id, config);
+            const parsed = parseSeriesState(state, series);
+            if (!parsed.completed) {
+              throw new Error(`Series State did not contain a complete draft: ${parsed.reason}`);
+            }
+            await mergeProcessedMatches(parsed.matches);
+            collectedIds.add(series.id);
+            await saveCollectedSeries(collectedIds);
+            processed += 1;
+            console.log(`[GraphQL fallback] Collected ${parsed.matches.length} game(s): ${label}`);
+          } catch (fallbackError) {
+            failed += 1;
+            console.error(
+              `[GraphQL fallback failed] ${label} (File Download HTTP ${error.status}): ${fallbackError.message}`,
+            );
+          }
         }
         continue;
       }

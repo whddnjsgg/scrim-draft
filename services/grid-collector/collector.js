@@ -12,6 +12,7 @@ import {
   TOURNAMENTS_CACHE,
   gridBaseUrl,
   gridGraphqlUrl,
+  gridSeriesStateUrl,
 } from "./config.js";
 
 const SERIES_QUERY = `
@@ -50,6 +51,28 @@ query Tournaments($titleIds: [ID!], $first: Int!, $after: String) {
   ) {
     edges { node { id name startDate endDate } }
     pageInfo { endCursor hasNextPage }
+  }
+}
+`;
+
+const SERIES_STATE_QUERY = `
+query SeriesState($seriesId: ID!) {
+  seriesState(id: $seriesId) {
+    id
+    startedAt
+    games {
+      id
+      sequenceNumber
+      startedAt
+      teams { id name side won }
+      draftActions {
+        id
+        type
+        sequenceNumber
+        drafter { id type }
+        draftable { id type name }
+      }
+    }
   }
 }
 `;
@@ -179,9 +202,9 @@ async function responseJson(url, options, config, retryGraphqlErrors = false) {
   throw new Error("GRID GraphQL request failed after rate-limit retries.");
 }
 
-export async function graphqlRequest(query, variables, config) {
+export async function graphqlRequest(query, variables, config, url = gridGraphqlUrl()) {
   const payload = await responseJson(
-    gridGraphqlUrl(),
+    url,
     {
       method: "POST",
       headers: {
@@ -198,6 +221,19 @@ export async function graphqlRequest(query, variables, config) {
     throw new Error("GRID GraphQL response is missing its data object.");
   }
   return payload.data;
+}
+
+export async function fetchSeriesState(seriesId, config) {
+  const data = await graphqlRequest(
+    SERIES_STATE_QUERY,
+    { seriesId: String(seriesId) },
+    config,
+    gridSeriesStateUrl(),
+  );
+  if (!data.seriesState || typeof data.seriesState !== "object") {
+    throw new Error(`GRID Series State response is missing seriesState for series ${seriesId}.`);
+  }
+  return data.seriesState;
 }
 
 export function isInTargetYear(tournament, year) {

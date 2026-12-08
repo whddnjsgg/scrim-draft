@@ -41,10 +41,12 @@ Already processed series IDs are read from both the ignored local state file
 and `data/processed/matches.json`, so scheduled GitHub runs remain incremental.
 International series returning HTTP 401/403 are recorded in the ignored
 `data/state/no_license_series.json`; later runs skip their file-list/download
-requests and report `[Skipped - No License]`. LCK and LCK CL 401/403 responses
-are reported as failures and retried on later backfills instead of being
-permanently suppressed by that state file. The GitHub Actions workflow restores
-and saves this small state file using the Actions cache.
+requests and report `[Skipped - No License]`. For LCK and LCK CL, File Download
+API 401/403 responses trigger a Series State GraphQL fallback that collects
+completed game teams, sides, draft actions, winners, and dates. If that fallback
+fails or does not return a complete draft, the series remains eligible for a
+later retry. The GitHub Actions workflow restores and saves the international
+no-license state file using the Actions cache.
 If access is later granted, remove the local state entry; to reset the Actions
 cache, increment its `grid-no-license-v1` key prefix in the workflow.
 The daily workflow runs at 22:00 KST (13:00 UTC) and requires the repository
@@ -66,7 +68,9 @@ child tournaments, and future scheduled series are skipped.
   `.rofl` file metadata is stored per game, but the replay itself is not
   downloaded to `data/raw/` because those files can be large. File IDs and
   names are stored without GRID URLs or credentials; Events files are retained
-  raw for downstream enrichment.
+  raw for downstream enrichment. Games collected through the Series State
+  fallback have no replay metadata, so the app displays their replay control as
+  unavailable.
 - Only series whose State data has a winner for every game are marked complete
   in `data/state/collected_series.json`. Completed IDs are skipped on later
   backfills; files that are not ready or series without final winners remain
@@ -77,9 +81,10 @@ child tournaments, and future scheduled series are skipped.
   not contain complete game data; it never fetches Events or `.rofl` payloads.
   It rebuilds/merges `matches.json` independently of `collected_series.json`,
   so previously collected IDs can recover a missing processed output.
-- HTTP 401/403 responses are treated as no-license skips, not transient
-  failures; the series IDs and response status are persisted separately from
-  completed collection state.
+- International File Download HTTP 401/403 responses are treated as no-license
+  skips, not transient failures; their IDs and response statuses are persisted
+  separately from completed collection state. Domestic 401/403 responses use
+  the GraphQL fallback described above.
 
 Raw and state directories are git-ignored and blocked by the local static app
 server. The app fetches `data/processed/matches.json` as a read-only official
