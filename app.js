@@ -775,19 +775,163 @@ function initials(value) {
   }).join("");
 }
 
+function dubeolsikToJamo(value) {
+  const keyboard = {
+    q: "ㅂ", w: "ㅈ", e: "ㄷ", r: "ㄱ", t: "ㅅ", y: "ㅛ", u: "ㅕ", i: "ㅑ",
+    o: "ㅐ", p: "ㅔ", a: "ㅁ", s: "ㄴ", d: "ㅇ", f: "ㄹ", g: "ㅎ", h: "ㅗ",
+    j: "ㅓ", k: "ㅏ", l: "ㅣ", z: "ㅋ", x: "ㅌ", c: "ㅊ", v: "ㅍ", b: "ㅠ",
+    n: "ㅜ", m: "ㅡ",
+  };
+  const shifted = { Q: "ㅃ", W: "ㅉ", E: "ㄸ", R: "ㄲ", T: "ㅆ", O: "ㅒ", P: "ㅖ" };
+  return [...String(value || "")].map((character) =>
+    shifted[character] || keyboard[character.toLowerCase()] || character,
+  ).join("");
+}
+
+function composeHangulJamo(value) {
+  const initials = ["ㄱ", "ㄲ", "ㄴ", "ㄷ", "ㄸ", "ㄹ", "ㅁ", "ㅂ", "ㅃ", "ㅅ", "ㅆ", "ㅇ", "ㅈ", "ㅉ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅎ"];
+  const vowels = ["ㅏ", "ㅐ", "ㅑ", "ㅒ", "ㅓ", "ㅔ", "ㅕ", "ㅖ", "ㅗ", "ㅘ", "ㅙ", "ㅚ", "ㅛ", "ㅜ", "ㅝ", "ㅞ", "ㅟ", "ㅠ", "ㅡ", "ㅢ", "ㅣ"];
+  const finals = ["", "ㄱ", "ㄲ", "ㄳ", "ㄴ", "ㄵ", "ㄶ", "ㄷ", "ㄹ", "ㄺ", "ㄻ", "ㄼ", "ㄽ", "ㄾ", "ㄿ", "ㅀ", "ㅁ", "ㅂ", "ㅄ", "ㅅ", "ㅆ", "ㅇ", "ㅈ", "ㅊ", "ㅋ", "ㅌ", "ㅍ", "ㅎ"];
+  const initialIndex = new Map(initials.map((character, index) => [character, index]));
+  const vowelIndex = new Map(vowels.map((character, index) => [character, index]));
+  const finalIndex = new Map(finals.map((character, index) => [character, index]));
+  const compoundVowels = {
+    "ㅗㅏ": "ㅘ", "ㅗㅐ": "ㅙ", "ㅗㅣ": "ㅚ", "ㅘㅣ": "ㅙ",
+    "ㅜㅓ": "ㅝ", "ㅜㅔ": "ㅞ", "ㅜㅣ": "ㅟ", "ㅝㅣ": "ㅞ", "ㅡㅣ": "ㅢ",
+  };
+  const compoundFinals = {
+    "ㄱㅅ": "ㄳ", "ㄴㅈ": "ㄵ", "ㄴㅎ": "ㄶ", "ㄹㄱ": "ㄺ", "ㄹㅁ": "ㄻ",
+    "ㄹㅂ": "ㄼ", "ㄹㅅ": "ㄽ", "ㄹㅌ": "ㄾ", "ㄹㅍ": "ㄿ", "ㄹㅎ": "ㅀ",
+    "ㅂㅅ": "ㅄ",
+  };
+  const splitFinals = {
+    "ㄳ": ["ㄱ", "ㅅ"], "ㄵ": ["ㄴ", "ㅈ"], "ㄶ": ["ㄴ", "ㅎ"], "ㄺ": ["ㄹ", "ㄱ"],
+    "ㄻ": ["ㄹ", "ㅁ"], "ㄼ": ["ㄹ", "ㅂ"], "ㄽ": ["ㄹ", "ㅅ"], "ㄾ": ["ㄹ", "ㅌ"],
+    "ㄿ": ["ㄹ", "ㅍ"], "ㅀ": ["ㄹ", "ㅎ"], "ㅄ": ["ㅂ", "ㅅ"],
+  };
+  let result = "";
+  let initial = null;
+  let vowel = null;
+  let final = "";
+
+  const flush = () => {
+    if (initial !== null && vowel !== null) {
+      result += String.fromCharCode(0xac00 + (initial * 21 + vowel) * 28 + finalIndex.get(final));
+    } else if (initial !== null) {
+      result += initials[initial];
+    } else if (vowel !== null) {
+      result += vowels[vowel];
+    }
+    initial = null;
+    vowel = null;
+    final = "";
+  };
+
+  for (const character of String(value || "")) {
+    if (vowelIndex.has(character)) {
+      const nextVowel = vowelIndex.get(character);
+      if (initial === null && vowel === null) {
+        vowel = nextVowel;
+      } else if (initial === null && vowel !== null) {
+        const combined = compoundVowels[`${vowels[vowel]}${character}`];
+        if (combined) vowel = vowelIndex.get(combined);
+        else {
+          flush();
+          vowel = nextVowel;
+        }
+      } else if (initial !== null && vowel === null) {
+        vowel = nextVowel;
+      } else if (vowel !== null && final === "") {
+        const combined = compoundVowels[`${vowels[vowel]}${character}`];
+        if (combined) vowel = vowelIndex.get(combined);
+        else {
+          flush();
+          result += character;
+        }
+      } else if (final) {
+        const split = splitFinals[final] || ["", final];
+        const keptFinal = split[0];
+        const carriedInitial = split[1];
+        final = keptFinal;
+        flush();
+        initial = initialIndex.get(carriedInitial);
+        vowel = nextVowel;
+      } else {
+        flush();
+        result += character;
+      }
+      continue;
+    }
+
+    if (initialIndex.has(character)) {
+      if (initial === null && vowel !== null) {
+        flush();
+        initial = initialIndex.get(character);
+      } else if (initial === null) {
+        initial = initialIndex.get(character);
+      } else if (vowel === null) {
+        flush();
+        initial = initialIndex.get(character);
+      } else if (!finalIndex.has(character)) {
+        flush();
+        initial = initialIndex.get(character);
+      } else if (!final) {
+        final = character;
+      } else {
+        const combined = compoundFinals[`${final}${character}`];
+        if (combined) final = combined;
+        else {
+          flush();
+          initial = initialIndex.get(character);
+        }
+      }
+      continue;
+    }
+
+    flush();
+    result += character;
+  }
+  flush();
+  return result;
+}
+
+function championSearchTerms(value) {
+  const original = String(value || "").trim();
+  if (!original) return [];
+  const sources = [
+    original,
+    original.replace(/[^a-z0-9가-힣ㄱ-ㅎㅏ-ㅣ]/gi, ""),
+    ...original.split(/\s+/).filter(Boolean),
+  ];
+  const terms = new Set();
+  sources.forEach((source) => {
+    const normalized = source.toLocaleLowerCase("ko");
+    const clean = normalized.replace(/[^a-z0-9가-힣ㄱ-ㅎㅏ-ㅣ]/g, "");
+    if (clean) terms.add(clean);
+    if (/[a-z]/i.test(source)) {
+      const jamo = dubeolsikToJamo(source);
+      const cleanJamo = jamo.replace(/[^a-z0-9가-힣ㄱ-ㅎㅏ-ㅣ]/gi, "");
+      if (cleanJamo) terms.add(cleanJamo);
+      const composed = composeHangulJamo(jamo).replace(/[^a-z0-9가-힣ㄱ-ㅎㅏ-ㅣ]/gi, "");
+      if (composed) terms.add(composed);
+    }
+  });
+  return [...terms].filter(Boolean);
+}
+
 function championMatchesSearch(champion, search) {
-  const query = search.trim().toLocaleLowerCase("ko");
-  if (!query) return true;
+  const terms = championSearchTerms(search);
+  if (!terms.length) return true;
   const name = champion.name.toLocaleLowerCase("ko");
   const id = champion.id.toLocaleLowerCase("ko");
   const compactName = name.replace(/\s+/g, "");
   const compactId = id.replace(/\s+/g, "");
   const championInitials = normalizeInitials(initials(name).replace(/\s+/g, ""));
-  return query.split(/\s+/).some((part) => {
-    const normalizedPart = normalizeInitials(part);
-    const compactPart = part.replace(/\s+/g, "");
-    return name.includes(part) || compactName.includes(compactPart) || id.includes(part)
-      || compactId.includes(compactPart) || championInitials.includes(normalizedPart);
+  return terms.some((term) => {
+    const normalizedTerm = normalizeInitials(term);
+    const compactTerm = term.replace(/\s+/g, "");
+    return name.includes(term) || compactName.includes(compactTerm) || id.includes(term)
+      || compactId.includes(compactTerm) || championInitials.includes(normalizedTerm);
   });
 }
 
@@ -3866,6 +4010,10 @@ function championRateSearchKey(value) {
   return String(value || "").trim().toLocaleLowerCase("ko").replace(/[^a-z0-9가-힣ㄱ-ㅎㅏ-ㅣ]/g, "");
 }
 
+function championRateSearchTerms(value) {
+  return [...new Set(championSearchTerms(value).map(championRateSearchKey).filter(Boolean))];
+}
+
 function normalizeChampionRateInitials(value) {
   const compoundInitials = { "ㄳ": "ㄱㅅ", "ㄵ": "ㄴㅈ", "ㄶ": "ㄴㅎ", "ㄺ": "ㄹㄱ", "ㄻ": "ㄹㅁ", "ㄼ": "ㄹㅂ", "ㄽ": "ㄹㅅ", "ㄾ": "ㄹㅌ", "ㄿ": "ㄹㅍ", "ㅀ": "ㄹㅎ", "ㅄ": "ㅂㅅ" };
   return [...value].map((character) => compoundInitials[character] || character).join("");
@@ -3879,17 +4027,16 @@ function championRateInitials(value) {
 }
 
 function updateChampionRatePositionButtons(rows) {
-  const searchKey = championRateSearchKey($("champion-rate-search").value);
+  const searchTerms = championRateSearchTerms($("champion-rate-search").value);
   const championIds = [...new Set(rows.map((row) => row.champion).filter(Boolean))];
-  const exactChampion = searchKey
-    ? championIds.find((id) => championRateSearchKey(id) === searchKey
-      || championRateSearchKey(championById(id)?.name) === searchKey)
+  const exactChampion = searchTerms.length
+    ? championIds.find((id) => searchTerms.some((term) => championRateSearchKey(id) === term
+      || championRateSearchKey(championById(id)?.name) === term))
     : "";
-  const searchInitials = normalizeChampionRateInitials(searchKey);
-  const matchingChampions = searchKey
-    ? championIds.filter((id) => championRateSearchKey(id).includes(searchKey)
-      || championRateSearchKey(championById(id)?.name).includes(searchKey)
-      || championRateInitials(championById(id)?.name).includes(searchInitials))
+  const matchingChampions = searchTerms.length
+    ? championIds.filter((id) => searchTerms.some((term) => championRateSearchKey(id).includes(term)
+      || championRateSearchKey(championById(id)?.name).includes(term)
+      || championRateInitials(championById(id)?.name).includes(normalizeChampionRateInitials(term))))
     : [];
   const selectedChampion = exactChampion || (matchingChampions.length === 1 ? matchingChampions[0] : "");
   if (selectedChampion !== championRateSelectedChampionId) {
@@ -4203,7 +4350,7 @@ function renderChampionRates() {
     return;
   }
 
-  const searchTerms = $("champion-rate-search").value.trim().toLocaleLowerCase("ko").split(/\s+/).filter(Boolean);
+  const searchTerms = championRateSearchTerms($("champion-rate-search").value);
   const aggregates = new Map(LANES.map((lane) => [lane.id, new Map()]));
   const laneForPosition = { top: "TOP", jng: "JUNGLE", jungle: "JUNGLE", mid: "MID", bot: "ADC", adc: "ADC", sup: "SUPPORT", support: "SUPPORT" };
   filtered.forEach((row) => {
@@ -4300,7 +4447,7 @@ function renderChampionRates() {
         const name = champion?.name || stats.champion;
         const normalizedName = name.replace(/\s/g, "").toLocaleLowerCase("ko");
         const initials = championRateInitials(name);
-        return searchTerms.some((term) => normalizedName.includes(term.replace(/\s/g, ""))
+        return searchTerms.some((term) => normalizedName.includes(term)
           || stats.champion.toLocaleLowerCase("en").includes(term)
           || initials.includes(normalizeChampionRateInitials(term)));
       })
