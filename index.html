@@ -408,6 +408,31 @@
             </form>
             <ul class="admin-user-list" id="admin-user-list" aria-label="허용 계정 목록"></ul>
           </section>
+          <section class="panel admin-panel team-roster-admin-panel">
+            <div class="admin-panel-heading">
+              <div><h2>팀별 선수 로스터</h2><p id="admin-roster-status" role="status">공유 선수 목록을 불러옵니다.</p></div>
+            </div>
+            <form id="admin-team-roster-form" class="team-roster-admin-form">
+              <div class="team-roster-admin-filters">
+                <label for="admin-roster-league">리그
+                  <select id="admin-roster-league">
+                    <option value="LCK">LCK</option>
+                    <option value="LCK CL">LCK CL</option>
+                  </select>
+                </label>
+                <label for="admin-roster-team">팀
+                  <input id="admin-roster-team" type="text" list="admin-roster-team-options" maxlength="80" placeholder="팀 선택 또는 직접 입력" required />
+                  <datalist id="admin-roster-team-options"></datalist>
+                </label>
+              </div>
+              <p class="team-roster-admin-help">포지션별 선수 이름을 쉼표(,)로 구분해 입력하세요. 등록되지 않은 팀도 직접 입력할 수 있습니다.</p>
+              <div class="team-roster-admin-fields" id="admin-roster-fields"></div>
+              <div class="team-roster-admin-actions">
+                <span>입력한 선수 이름은 저장 시 공백을 정리해 공유 목록에 반영됩니다.</span>
+                <button class="button button-primary" type="submit">선수 목록 저장</button>
+              </div>
+            </form>
+          </section>
         </section>
       </main>
       <footer class="app-footer"><span>SCRIMLAB <span class="footer-dot">/</span> DRAFT ROOM</span><span>비공개 스크림 데이터를 위한 팀 전용 작업 공간.</span></footer>

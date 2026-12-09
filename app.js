@@ -59,6 +59,7 @@ let state = { ...DEFAULT_STATE };
 let championList = [];
 let championVersion = "";
 let authenticatedUser = null;
+let registeredTeamRosters = {};
 let sharedRecordsMode = "pending";
 let sharedRecordsRefresh = null;
 let sharedRecordWriteQueue = Promise.resolve();
@@ -261,6 +262,15 @@ function teamRosterKey(teamName, lane, leagueMode = state.leagueMode) {
   return `${leagueMode}|${rawTeamNameKey(teamCodeForName(teamName, leagueMode))}|${lane}`;
 }
 
+function registeredTeamRosterKey(teamName, leagueMode = state.leagueMode) {
+  return `${leagueMode}|${rawTeamNameKey(teamCodeForName(teamName, leagueMode))}`;
+}
+
+function registeredPlayersForTeamLane(teamName, lane, leagueMode = state.leagueMode) {
+  const players = registeredTeamRosters[registeredTeamRosterKey(teamName, leagueMode)]?.[lane];
+  return Array.isArray(players) ? players.filter((player) => typeof player === "string" && player.trim()).map((player) => player.trim()) : [];
+}
+
 function defaultPlayerRoster(teamName, lane, leagueMode = state.leagueMode) {
   const officialRows = Array.isArray(window.LCKC2026_PLAYER_DATA) ? window.LCKC2026_PLAYER_DATA : [];
   const wantedCode = rawTeamNameKey(teamCodeForName(teamName, leagueMode));
@@ -268,7 +278,8 @@ function defaultPlayerRoster(teamName, lane, leagueMode = state.leagueMode) {
     && rawTeamNameKey(teamCodeForName(row.team, leagueMode)) === wantedCode
     && normalizeLane(row.position) === lane
     && playerNameForRow(row));
-  if (!candidates.length) return "";
+  const registeredDefault = registeredPlayersForTeamLane(teamName, lane, leagueMode)[0] || "";
+  if (!candidates.length) return registeredDefault;
   const latestDate = candidates.reduce((latest, row) => String(row.date || "") > latest ? String(row.date || "") : latest, "");
   const latestTime = Date.parse(`${latestDate}T00:00:00Z`);
   const cutoffTime = Number.isFinite(latestTime) ? latestTime - 60 * 24 * 60 * 60 * 1000 : 0;
@@ -284,7 +295,7 @@ function defaultPlayerRoster(teamName, lane, leagueMode = state.leagueMode) {
   });
   return [...counts.entries()].sort((a, b) => b[1].games - a[1].games
     || b[1].latest.localeCompare(a[1].latest)
-    || a[0].localeCompare(b[0], "ko"))[0]?.[0] || "";
+    || a[0].localeCompare(b[0], "ko"))[0]?.[0] || registeredDefault;
 }
 
 function playerForTeamLane(teamName, lane, leagueMode = state.leagueMode) {
@@ -1235,7 +1246,10 @@ function setView(view) {
   if (view === "stats") renderStats();
   if (view === "champion-rates") renderChampionRates();
   if (view === "player-matchups") renderPlayerMatchups();
-  if (view === "admin") loadAdminUsers();
+  if (view === "admin") {
+    loadAdminUsers();
+    void loadTeamRosters({ notify: true });
+  }
   if (sharedRecordsMode === "remote" && view !== "admin") void refreshSharedRecords({ notify: false });
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -1290,6 +1304,109 @@ async function loadAdminUsers() {
   } catch (error) {
     console.error("Could not load the admin user list.", error);
     status.textContent = error.message || "허용 계정 목록을 불러오지 못했습니다.";
+  }
+}
+
+function renderAdminRosterTeamOptions() {
+  const league = $("admin-roster-league").value;
+  const names = new Set((LEAGUE_TEAM_DIRECTORY[league] || []).map((team) => team.code));
+  Object.entries(registeredTeamRosters).forEach(([key, roster]) => {
+    if (key.startsWith(`${league}|`) && typeof roster?.team === "string" && roster.team.trim()) {
+      names.add(roster.team.trim());
+    }
+  });
+  $("admin-roster-team-options").replaceChildren(...[...names]
+    .sort((a, b) => a.localeCompare(b, "ko"))
+    .map((name) => new Option(name, name)));
+}
+
+function renderAdminRosterFields() {
+  const container = $("admin-roster-fields");
+  const league = $("admin-roster-league").value;
+  const team = $("admin-roster-team").value.trim();
+  if (!team) {
+    container.replaceChildren();
+    return;
+  }
+  const roster = registeredTeamRosters[registeredTeamRosterKey(team, league)] || {};
+  const positionLabels = { TOP: "TOP", JUNGLE: "JUG", MID: "MID", ADC: "BOT", SUPPORT: "SUP" };
+  container.replaceChildren(...LANES.map((lane) => {
+    const label = document.createElement("label");
+    label.className = "team-roster-admin-field";
+    const title = document.createElement("span");
+    title.textContent = `${lane.label} (${positionLabels[lane.id]})`;
+    const input = document.createElement("input");
+    input.type = "text";
+    input.maxLength = 3_000;
+    input.autocomplete = "off";
+    input.placeholder = "선수1, 선수2";
+    input.dataset.rosterLane = lane.id;
+    input.value = Array.isArray(roster[lane.id]) ? roster[lane.id].join(", ") : "";
+    label.append(title, input);
+    return label;
+  }));
+}
+
+function renderAdminRosterEditor() {
+  renderAdminRosterTeamOptions();
+  renderAdminRosterFields();
+}
+
+async function loadTeamRosters({ notify = false } = {}) {
+  if (!authenticatedUser) return;
+  const status = $("admin-roster-status");
+  status.textContent = "공유 선수 목록을 불러오는 중입니다.";
+  try {
+    const response = await fetch("/api/admin/rosters", {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || `선수 목록 조회 실패 (HTTP ${response.status})`);
+    if (!result.teams || typeof result.teams !== "object" || Array.isArray(result.teams)) {
+      throw new Error("선수 목록 응답 형식이 올바르지 않습니다.");
+    }
+    registeredTeamRosters = result.teams;
+    status.textContent = "공유 선수 목록을 불러왔습니다.";
+    renderAdminRosterEditor();
+    updateTeamChoices();
+  } catch (error) {
+    console.error("Could not load shared team rosters.", error);
+    status.textContent = error.message || "공유 선수 목록을 불러오지 못했습니다.";
+    if (notify) showToast(status.textContent, "error", 5500);
+  }
+}
+
+async function saveAdminTeamRoster(event) {
+  event.preventDefault();
+  const status = $("admin-roster-status");
+  const league = $("admin-roster-league").value;
+  const team = $("admin-roster-team").value.trim();
+  const players = {};
+  $("admin-roster-fields").querySelectorAll("[data-roster-lane]").forEach((input) => {
+    players[input.dataset.rosterLane] = [...new Set(input.value.split(",").map((name) => name.trim()).filter(Boolean))];
+  });
+  status.textContent = "선수 목록을 저장하는 중입니다.";
+  try {
+    const response = await fetch("/api/admin/rosters", {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ league, team, players }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || `선수 목록 저장 실패 (HTTP ${response.status})`);
+    if (typeof result.key !== "string" || !result.roster || typeof result.roster !== "object") {
+      throw new Error("선수 목록 저장 응답 형식이 올바르지 않습니다.");
+    }
+    registeredTeamRosters[result.key] = result.roster;
+    status.textContent = `${team} 선수 목록을 저장했습니다.`;
+    renderAdminRosterEditor();
+    updateTeamChoices();
+  } catch (error) {
+    console.error("Could not save shared team rosters.", error);
+    status.textContent = error.message || "선수 목록을 저장하지 못했습니다.";
+    showToast(status.textContent, "error", 5500);
   }
 }
 
@@ -1385,11 +1502,13 @@ function updateTeamChoices() {
 function rosterCandidatesForTeam(teamName, lane, leagueMode = state.leagueMode) {
   const expectedCode = rawTeamNameKey(teamCodeForName(teamName, leagueMode));
   const rows = Array.isArray(window.LCKC2026_PLAYER_DATA) ? window.LCKC2026_PLAYER_DATA : [];
-  return [...new Set(rows.filter((row) => row.league === leagueMode
+  const officialPlayers = rows.filter((row) => row.league === leagueMode
     && rawTeamNameKey(teamCodeForName(row.team, leagueMode)) === expectedCode
     && normalizeLane(row.position) === lane)
     .map(playerNameForRow)
-    .filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko"));
+    .filter(Boolean);
+  return [...new Set([...registeredPlayersForTeamLane(teamName, lane, leagueMode), ...officialPlayers])]
+    .sort((a, b) => a.localeCompare(b, "ko"));
 }
 
 function renderPlayerRosterAssignments() {
@@ -5446,6 +5565,15 @@ function initForm() {
     const email = $("admin-user-email").value.trim();
     if (email) updateAllowedUser(email, "POST");
   });
+  $("admin-roster-league").addEventListener("change", () => {
+    $("admin-roster-team").value = DEFAULT_TEAM_BY_LEAGUE[$("admin-roster-league").value];
+    renderAdminRosterEditor();
+  });
+  $("admin-roster-team").addEventListener("change", renderAdminRosterFields);
+  $("admin-team-roster-form").addEventListener("submit", saveAdminTeamRoster);
+  $("admin-roster-league").value = state.leagueMode;
+  $("admin-roster-team").value = DEFAULT_TEAM_BY_LEAGUE[state.leagueMode];
+  renderAdminRosterEditor();
   $("history-export").addEventListener("click", exportRecords);
   $("draft-history-load-more").addEventListener("click", () => {
     draftHistoryVisibleCount += 60;
@@ -5693,6 +5821,7 @@ async function init() {
   renderDraftHistory();
   updateSettingsAuthStatus();
   await Promise.all([loadChampions(), loadAuthSession()]);
+  await loadTeamRosters();
   const defaultLeagueMode = authenticatedUser?.defaultLeagueMode === "LCK CL" ? "LCK CL" : "LCK";
   if (state.leagueMode !== defaultLeagueMode) setLeagueMode(defaultLeagueMode);
   setView("history");
