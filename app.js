@@ -60,6 +60,7 @@ let championList = [];
 let championVersion = "";
 let authenticatedUser = null;
 let registeredTeamRosters = {};
+let teamRostersLoaded = false;
 let sharedRecordsMode = "pending";
 let sharedRecordsRefresh = null;
 let sharedRecordWriteQueue = Promise.resolve();
@@ -1248,7 +1249,7 @@ function setView(view) {
   if (view === "player-matchups") renderPlayerMatchups();
   if (view === "admin") {
     loadAdminUsers();
-    void loadTeamRosters({ notify: true });
+    if (!teamRostersLoaded) void loadTeamRosters({ notify: true });
   }
   if (sharedRecordsMode === "remote" && view !== "admin") void refreshSharedRecords({ notify: false });
   window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1367,6 +1368,7 @@ async function loadTeamRosters({ notify = false } = {}) {
       throw new Error("선수 목록 응답 형식이 올바르지 않습니다.");
     }
     registeredTeamRosters = result.teams;
+    teamRostersLoaded = true;
     status.textContent = "공유 선수 목록을 불러왔습니다.";
     renderAdminRosterEditor();
     updateTeamChoices();
@@ -1400,6 +1402,7 @@ async function saveAdminTeamRoster(event) {
       throw new Error("선수 목록 저장 응답 형식이 올바르지 않습니다.");
     }
     registeredTeamRosters[result.key] = result.roster;
+    teamRostersLoaded = true;
     status.textContent = `${team} 선수 목록을 저장했습니다.`;
     renderAdminRosterEditor();
     updateTeamChoices();
@@ -5821,7 +5824,7 @@ async function init() {
   renderDraftHistory();
   updateSettingsAuthStatus();
   await Promise.all([loadChampions(), loadAuthSession()]);
-  await loadTeamRosters();
+  await loadTeamRosters({ notify: true });
   const defaultLeagueMode = authenticatedUser?.defaultLeagueMode === "LCK CL" ? "LCK CL" : "LCK";
   if (state.leagueMode !== defaultLeagueMode) setLeagueMode(defaultLeagueMode);
   setView("history");

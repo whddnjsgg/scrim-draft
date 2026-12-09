@@ -1,7 +1,7 @@
 import { jsonResponse, readSession, requireAdmin } from "../../_shared/auth.js";
 
 const TEAM_ROSTERS_KEY = "team-rosters";
-const MAX_BODY_BYTES = 12_000;
+const MAX_BODY_BYTES = 20_000;
 const MAX_TEAMS = 1_000;
 const LANES = ["TOP", "JUNGLE", "MID", "ADC", "SUPPORT"];
 const LEAGUES = new Set(["LCK", "LCK CL"]);
