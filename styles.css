@@ -279,6 +279,7 @@ kbd { padding: 2px 4px; color: #a1a39b; background: var(--surface-subtle); borde
 .champion-text-button { width: 60px; height: 26px; flex: 0 0 60px; display: block; overflow: hidden; padding: 0 2px; color: #111111; background: #ffffff; border: 0; border-right: 1px solid #eeeeee; border-radius: 0; cursor: pointer; font-size: 11px; line-height: 24px; text-align: center; text-overflow: clip; white-space: nowrap; }
 .champion-text-button:hover:not(:disabled) { color: #111111; background: #f3f3f3; }
 .champion-text-button:disabled { color: #777777; background: #ffffff; cursor: not-allowed; opacity: 1; }
+.champion-text-button.selected { color: #888888; background: #f3f3f3; cursor: not-allowed; opacity: .75; text-decoration: line-through; text-decoration-color: #888888; }
 .champion-pool-add-button { color: #111111; border-left: 1px dashed #d9d9d9; border-right: 0; font-weight: 600; }
 .champion-grid.text-champion-grid > .empty-pool { padding: 20px; color: #111111; }
 .ban-slots .draft-slot.temporary-champion-slot .slot-champion, .pick-slots .draft-slot.temporary-champion-slot .slot-champion { position: absolute; z-index: 1; inset: 0; display: grid; place-items: center; padding: 3px; color: var(--text); font-size: 8px; text-align: center; white-space: normal; }

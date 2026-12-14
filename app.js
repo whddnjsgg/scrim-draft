@@ -270,46 +270,55 @@ function teamRosterKey(teamName, lane, leagueMode = state.leagueMode) {
 }
 
 function registeredTeamRosterKey(teamName, leagueMode = state.leagueMode) {
-  return `${leagueMode}|${rawTeamNameKey(teamCodeForName(teamName, leagueMode))}`;
+  const prefix = `${leagueMode}|`;
+  const rawNameKey = rawTeamNameKey(teamName);
+  const teamCodeKey = rawTeamNameKey(teamCodeForName(teamName, leagueMode));
+  const exactKey = [...new Set([teamCodeKey, rawNameKey])]
+    .map((key) => `${prefix}${key}`)
+    .find((key) => Object.prototype.hasOwnProperty.call(registeredTeamRosters, key));
+  if (exactKey) return exactKey;
+  const matchingEntry = Object.entries(registeredTeamRosters).find(([key, roster]) => {
+    if (!key.startsWith(prefix)) return false;
+    const storedTeam = typeof roster?.team === "string" && roster.team.trim()
+      ? roster.team
+      : key.slice(prefix.length);
+    const storedNameKey = rawTeamNameKey(storedTeam);
+    const storedCodeKey = rawTeamNameKey(teamCodeForName(storedTeam, leagueMode));
+    return storedNameKey === rawNameKey
+      || storedNameKey === teamCodeKey
+      || storedCodeKey === teamCodeKey;
+  });
+  return matchingEntry?.[0] || `${prefix}${teamCodeKey}`;
+}
+
+function registeredTeamRosterFor(teamName, leagueMode = state.leagueMode) {
+  const roster = registeredTeamRosters[registeredTeamRosterKey(teamName, leagueMode)];
+  return roster && typeof roster === "object" && !Array.isArray(roster) ? roster : null;
 }
 
 function registeredPlayersForTeamLane(teamName, lane, leagueMode = state.leagueMode) {
-  const players = registeredTeamRosters[registeredTeamRosterKey(teamName, leagueMode)]?.[lane];
+  const players = registeredTeamRosterFor(teamName, leagueMode)?.[lane];
   return Array.isArray(players) ? players.filter((player) => typeof player === "string" && player.trim()).map((player) => player.trim()) : [];
-}
-
-function defaultPlayerRoster(teamName, lane, leagueMode = state.leagueMode) {
-  const officialRows = Array.isArray(window.LCKC2026_PLAYER_DATA) ? window.LCKC2026_PLAYER_DATA : [];
-  const wantedCode = rawTeamNameKey(teamCodeForName(teamName, leagueMode));
-  const candidates = officialRows.filter((row) => row.league === leagueMode
-    && rawTeamNameKey(teamCodeForName(row.team, leagueMode)) === wantedCode
-    && normalizeLane(row.position) === lane
-    && playerNameForRow(row));
-  const registeredDefault = registeredPlayersForTeamLane(teamName, lane, leagueMode)[0] || "";
-  if (!candidates.length) return registeredDefault;
-  const latestDate = candidates.reduce((latest, row) => String(row.date || "") > latest ? String(row.date || "") : latest, "");
-  const latestTime = Date.parse(`${latestDate}T00:00:00Z`);
-  const cutoffTime = Number.isFinite(latestTime) ? latestTime - 60 * 24 * 60 * 60 * 1000 : 0;
-  const counts = new Map();
-  candidates.forEach((row) => {
-    const time = Date.parse(`${row.date || ""}T00:00:00Z`);
-    if (Number.isFinite(time) && time < cutoffTime) return;
-    const name = playerNameForRow(row);
-    const previous = counts.get(name) || { games: 0, latest: "" };
-    previous.games += 1;
-    if (String(row.date || "") > previous.latest) previous.latest = String(row.date || "");
-    counts.set(name, previous);
-  });
-  return [...counts.entries()].sort((a, b) => b[1].games - a[1].games
-    || b[1].latest.localeCompare(a[1].latest)
-    || a[0].localeCompare(b[0], "ko"))[0]?.[0] || registeredDefault;
 }
 
 function playerForTeamLane(teamName, lane, leagueMode = state.leagueMode) {
   const custom = state.teamRosters?.[teamRosterKey(teamName, lane, leagueMode)];
   return typeof custom === "string" && custom.trim()
     ? custom.trim()
-    : defaultPlayerRoster(teamName, lane, leagueMode);
+    : registeredPlayersForTeamLane(teamName, lane, leagueMode)[0] || "";
+}
+
+function reconcileTeamRosterSelections() {
+  let changed = false;
+  Object.entries(state.teamRosters || {}).forEach(([key, player]) => {
+    const [leagueMode, teamName, lane] = key.split("|");
+    if (!["LCK", "LCK CL"].includes(leagueMode) || !LANES.some((entry) => entry.id === lane)) return;
+    if (!registeredTeamRosterFor(teamName, leagueMode)) return;
+    if (registeredPlayersForTeamLane(teamName, lane, leagueMode).includes(player)) return;
+    delete state.teamRosters[key];
+    changed = true;
+  });
+  if (changed) persistState();
 }
 
 function playerMatchupPlayersForTeam(teamCode) {
@@ -1071,11 +1080,9 @@ function renderChampions() {
 }
 
 function renderTextChampionCategories(grid) {
-  const selectedThisGame = new Set(state.actions.filter(Boolean).map((entry) => entry.id));
   const entriesByCategory = TEXT_CHAMPION_CATEGORIES.map((category) => ({
     ...category,
-    entries: championEntriesForLane(category.id)
-      .filter((champion) => !selectedThisGame.has(champion.id)),
+    entries: championEntriesForLane(category.id),
   }));
   const allVisibleEntries = entriesByCategory.flatMap(({ entries }) => entries);
   const uniqueVisibleIds = new Set(allVisibleEntries.map((champion) => champion.id));
@@ -1127,13 +1134,19 @@ function makeNoBanCard(textMode = false) {
 
 function makeTextChampionButton(champion) {
   const button = document.createElement("button");
+  const selectedAction = state.actions.find((entry) => entry?.id === champion.id);
+  const selectedLabel = selectedAction?.kind === "BAN" ? "밴" : "픽";
   button.type = "button";
-  button.className = "champion-text-button";
+  button.className = `champion-text-button${selectedAction ? " selected" : ""}`;
   button.textContent = [...champion.name].slice(0, 4).join("");
-  button.title = `${champion.name} 선택`;
-  button.setAttribute("aria-label", `${champion.name} 선택`);
-  button.disabled = currentStep() === -1;
-  button.addEventListener("click", () => chooseChampion(champion.id));
+  button.title = selectedAction
+    ? `${champion.name} · 이번 세트 ${selectedLabel} 완료`
+    : `${champion.name} 선택`;
+  button.setAttribute("aria-label", selectedAction
+    ? `${champion.name}, 이번 세트 ${selectedLabel} 완료`
+    : `${champion.name} 선택`);
+  button.disabled = Boolean(selectedAction) || currentStep() === -1;
+  if (!selectedAction) button.addEventListener("click", () => chooseChampion(champion.id));
   return button;
 }
 
@@ -1613,6 +1626,7 @@ async function loadTeamRosters({ notify = false } = {}) {
     }
     registeredTeamRosters = result.teams;
     teamRostersLoaded = true;
+    reconcileTeamRosterSelections();
     status.textContent = "공유 선수 목록을 불러왔습니다.";
     renderAdminRosterEditor();
     updateTeamChoices();
@@ -1647,6 +1661,7 @@ async function saveAdminTeamRoster(event) {
     }
     registeredTeamRosters[result.key] = result.roster;
     teamRostersLoaded = true;
+    reconcileTeamRosterSelections();
     status.textContent = `${team} 선수 목록을 저장했습니다.`;
     renderAdminRosterEditor();
     updateTeamChoices();
@@ -1733,7 +1748,15 @@ function updateTeamChoices() {
     .map((record) => record.opponentTeam)
     .filter((name) => name && name !== state.ourTeam && name !== "우리 팀" && name !== "상대 팀"));
   const leagueTeams = (LEAGUE_TEAM_DIRECTORY[state.leagueMode] || []).map((team) => team.code);
-  const names = new Set([...leagueTeams, ...knownTeams, current]
+  const registeredTeams = Object.entries(registeredTeamRosters)
+    .filter(([key]) => key.startsWith(`${state.leagueMode}|`))
+    .map(([key, roster]) => {
+      const storedTeam = typeof roster?.team === "string" && roster.team.trim()
+        ? roster.team
+        : key.slice(state.leagueMode.length + 1);
+      return displayTeamName(storedTeam, state.leagueMode);
+    });
+  const names = new Set([...leagueTeams, ...registeredTeams, ...knownTeams, current]
     .filter((name) => name && name !== state.ourTeam && name !== "우리 팀" && name !== "상대 팀"));
   list.replaceChildren(...[...names].sort((a, b) => a.localeCompare(b, "ko")).map((name) => {
     const option = document.createElement("option");
@@ -1747,14 +1770,7 @@ function updateTeamChoices() {
 }
 
 function rosterCandidatesForTeam(teamName, lane, leagueMode = state.leagueMode) {
-  const expectedCode = rawTeamNameKey(teamCodeForName(teamName, leagueMode));
-  const rows = Array.isArray(window.LCKC2026_PLAYER_DATA) ? window.LCKC2026_PLAYER_DATA : [];
-  const officialPlayers = rows.filter((row) => row.league === leagueMode
-    && rawTeamNameKey(teamCodeForName(row.team, leagueMode)) === expectedCode
-    && normalizeLane(row.position) === lane)
-    .map(playerNameForRow)
-    .filter(Boolean);
-  return [...new Set([...registeredPlayersForTeamLane(teamName, lane, leagueMode), ...officialPlayers])]
+  return [...new Set(registeredPlayersForTeamLane(teamName, lane, leagueMode))]
     .sort((a, b) => a.localeCompare(b, "ko"));
 }
 
@@ -5944,7 +5960,7 @@ function initForm() {
   });
   $("champion-search").addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
-    const matches = $("champion-grid").querySelectorAll(".champion-card, .champion-text-button:not(.champion-pool-add-button)");
+    const matches = $("champion-grid").querySelectorAll(".champion-card:not(:disabled), .champion-text-button:not(.champion-pool-add-button):not(:disabled)");
     if (matches.length !== 1) return;
     event.preventDefault();
     matches[0].click();
