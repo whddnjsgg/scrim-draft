@@ -164,9 +164,15 @@
               </section>
               <section class="champion-panel" aria-label="챔피언 목록">
                 <div class="champion-heading">
-                  <div class="champion-title">
-                    <div class="eyebrow">CHAMPION POOL</div>
-                    <h2>챔피언 리스트 <span class="champion-total" id="champion-total">불러오는 중…</span></h2>
+                  <div class="champion-heading-main">
+                    <div class="champion-title">
+                      <div class="eyebrow">CHAMPION POOL</div>
+                      <h2>챔피언 리스트 <span class="champion-total" id="champion-total">불러오는 중…</span></h2>
+                    </div>
+                    <div class="champion-view-modes" role="group" aria-label="챔피언 목록 보기 방식">
+                      <button class="champion-view-mode active" type="button" data-champion-view-mode="CARDS" aria-pressed="true">그림버전</button>
+                      <button class="champion-view-mode" type="button" data-champion-view-mode="TEXT" aria-pressed="false">텍스트버전</button>
+                    </div>
                   </div>
                   <div class="champion-heading-tools">
                     <div class="lane-tabs" id="lane-tabs" role="tablist" aria-label="포지션">
@@ -192,10 +198,6 @@
                   <input id="champion-search" type="search" placeholder="챔피언 검색 (영타 예: skfm)" autocomplete="off" />
                   <kbd>/</kbd>
                 </label>
-                <div class="champion-view-modes" role="group" aria-label="챔피언 목록 보기 방식">
-                  <button class="champion-view-mode active" type="button" data-champion-view-mode="CARDS" aria-pressed="true">그림카드</button>
-                  <button class="champion-view-mode" type="button" data-champion-view-mode="TEXT" aria-pressed="false">텍스트버전</button>
-                </div>
               </div>
               <div class="champion-grid" id="champion-grid">
                 <div class="loading-state"><span class="loader"></span><span>챔피언 목록을 불러오고 있어요</span></div>
