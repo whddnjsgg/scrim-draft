@@ -1138,18 +1138,24 @@ function makeNoBanCard(textMode = false) {
 function makeTextChampionButton(champion) {
   const button = document.createElement("button");
   const selectedAction = state.actions.find((entry) => entry?.id === champion.id);
-  const selectedLabel = selectedAction?.kind === "BAN" ? "밴" : "픽";
+  const previousGameExcluded = (state.seriesUsed?.[String(state.gameNumber)] || []).includes(champion.id);
+  const unavailable = Boolean(selectedAction) || previousGameExcluded;
+  const selectedLabel = selectedAction?.kind === "BAN"
+    ? "이번 세트 밴 완료"
+    : selectedAction
+      ? "이번 세트 픽 완료"
+      : previousGameExcluded ? "피어리스 제한" : "";
   button.type = "button";
-  button.className = `champion-text-button${selectedAction ? " selected" : ""}`;
+  button.className = `champion-text-button${unavailable ? " selected" : ""}`;
   button.textContent = [...champion.name].slice(0, 4).join("");
-  button.title = selectedAction
-    ? `${champion.name} · 이번 세트 ${selectedLabel} 완료`
+  button.title = unavailable
+    ? `${champion.name} · ${selectedLabel}`
     : `${champion.name} 선택`;
-  button.setAttribute("aria-label", selectedAction
-    ? `${champion.name}, 이번 세트 ${selectedLabel} 완료`
+  button.setAttribute("aria-label", unavailable
+    ? `${champion.name}, ${selectedLabel}`
     : `${champion.name} 선택`);
-  button.disabled = Boolean(selectedAction) || currentStep() === -1;
-  if (!selectedAction) button.addEventListener("click", () => chooseChampion(champion.id));
+  button.disabled = unavailable || currentStep() === -1;
+  if (!unavailable) button.addEventListener("click", () => chooseChampion(champion.id));
   return button;
 }
 
