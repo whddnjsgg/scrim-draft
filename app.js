@@ -1080,17 +1080,20 @@ function renderChampions() {
 }
 
 function renderTextChampionCategories(grid) {
-  const entriesByCategory = TEXT_CHAMPION_CATEGORIES.map((category) => ({
+  const positionCategories = TEXT_CHAMPION_CATEGORIES.map((category) => ({
     ...category,
     entries: championEntriesForLane(category.id),
   }));
-  const allVisibleEntries = entriesByCategory.flatMap(({ entries }) => entries);
-  const uniqueVisibleIds = new Set(allVisibleEntries.map((champion) => champion.id));
+  const allEntries = championEntriesForLane("ALL");
+  const entriesByCategory = [
+    ...positionCategories,
+    { id: "ALL", label: "전체", entries: allEntries },
+  ];
   grid.replaceChildren();
   grid.appendChild(makeNoBanCard(true));
   entriesByCategory.forEach((category) => {
     const section = document.createElement("section");
-    section.className = "champion-text-category";
+    section.className = `champion-text-category${category.id === "ALL" ? " champion-text-category-all" : ""}`;
     section.dataset.lane = category.id;
     const heading = document.createElement("div");
     heading.className = "champion-text-category-heading";
@@ -1109,13 +1112,13 @@ function renderTextChampionCategories(grid) {
       empty.textContent = state.search.trim() ? "검색 결과 없음" : "등록된 챔피언 없음";
       list.appendChild(empty);
     }
-    list.appendChild(makeChampionPoolAddButton(category.id));
+    if (category.id !== "ALL") list.appendChild(makeChampionPoolAddButton(category.id));
     section.append(heading, list);
     grid.appendChild(section);
   });
-  $("champion-total").textContent = `${uniqueVisibleIds.size}명`;
+  $("champion-total").textContent = `${allEntries.length}명`;
   $("lane-all-count").textContent = String(championList.length);
-  $("pool-count").textContent = `텍스트 목록 · ${allVisibleEntries.length}개 · 6개 분류`;
+  $("pool-count").textContent = `텍스트 목록 · ${allEntries.length}개 · 6개 분류 + 전체`;
 }
 
 function makeNoBanCard(textMode = false) {
