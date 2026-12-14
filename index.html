@@ -171,6 +171,7 @@
                   <div class="champion-heading-tools">
                     <div class="lane-tabs" id="lane-tabs" role="tablist" aria-label="포지션">
                       <button class="lane-tab active" data-lane="ALL">전체 <span id="lane-all-count">—</span></button>
+                      <button class="lane-tab" data-lane="OP">OP</button>
                       <button class="lane-tab" data-lane="TOP">탑</button>
                       <button class="lane-tab" data-lane="JUNGLE">정글</button>
                       <button class="lane-tab" data-lane="MID">미드</button>
@@ -179,16 +180,23 @@
                     </div>
                     <div class="pool-hint" id="pool-hint"><span class="hint-swatch available"></span> 선택 가능 <span class="hint-divider">·</span><span class="hint-swatch unavailable"></span> 이번 세트 밴/픽 <span class="hint-divider">·</span> 선행 세트 픽</div>
                     <div class="roster-actions">
+                      <button class="text-button roster-edit-button temporary-champion-add-button" id="temporary-champion-add-button" type="button" hidden>신챔 등록</button>
                       <button class="text-button roster-edit-button" id="roster-edit-button">리스트 편집</button>
                       <button class="text-button roster-info-button" id="roster-info-button" title="챔피언 목록 안내">ⓘ</button>
                     </div>
                   </div>
                 </div>
+              <div class="champion-search-controls">
                 <label class="search-box">
-                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8.8" cy="8.8" r="5.8" stroke="currentColor" stroke-width="1.5" /><path d="m13.2 13.2 4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
-                <input id="champion-search" type="search" placeholder="챔피언 검색 (영타 예: skfm)" autocomplete="off" />
-                <kbd>/</kbd>
-              </label>
+                  <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8.8" cy="8.8" r="5.8" stroke="currentColor" stroke-width="1.5" /><path d="m13.2 13.2 4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" /></svg>
+                  <input id="champion-search" type="search" placeholder="챔피언 검색 (영타 예: skfm)" autocomplete="off" />
+                  <kbd>/</kbd>
+                </label>
+                <div class="champion-view-modes" role="group" aria-label="챔피언 목록 보기 방식">
+                  <button class="champion-view-mode active" type="button" data-champion-view-mode="CARDS" aria-pressed="true">그림카드</button>
+                  <button class="champion-view-mode" type="button" data-champion-view-mode="TEXT" aria-pressed="false">텍스트버전</button>
+                </div>
+              </div>
               <div class="champion-grid" id="champion-grid">
                 <div class="loading-state"><span class="loader"></span><span>챔피언 목록을 불러오고 있어요</span></div>
               </div>
@@ -478,7 +486,7 @@
       <section class="modal roster-modal panel" role="dialog" aria-modal="true" aria-labelledby="roster-title">
         <button class="modal-close" data-close-roster aria-label="닫기">×</button>
         <div class="eyebrow">CUSTOM CHAMPION POOL</div>
-        <h2 id="roster-title">포지션별 챔피언 리스트</h2>
+        <h2 id="roster-title">포지션별 챔피언 리스트 <span class="pool-editor-league" id="pool-editor-league"></span></h2>
         <p class="modal-description">팀의 스크림 예상 챔피언을 포지션별로 입력하세요. 챔피언의 한국어 이름을 쉼표 또는 줄바꿈으로 구분합니다.</p>
         <div class="pool-editor-grid">
           <label class="pool-editor-field" for="pool-top"><span>탑 <small>TOP</small></span><textarea id="pool-top" rows="3" spellcheck="false"></textarea></label>
@@ -486,6 +494,7 @@
           <label class="pool-editor-field" for="pool-mid"><span>미드 <small>MID</small></span><textarea id="pool-mid" rows="3" spellcheck="false"></textarea></label>
           <label class="pool-editor-field" for="pool-adc"><span>원딜 <small>ADC</small></span><textarea id="pool-adc" rows="3" spellcheck="false"></textarea></label>
           <label class="pool-editor-field" for="pool-support"><span>서폿 <small>SUPPORT</small></span><textarea id="pool-support" rows="3" spellcheck="false"></textarea></label>
+          <label class="pool-editor-field" for="pool-op"><span>OP <small>OP</small></span><textarea id="pool-op" rows="3" spellcheck="false"></textarea></label>
         </div>
         <div class="pool-editor-footer">
           <button class="text-button" id="restore-pool-button">기본 추천 목록 불러오기</button>
@@ -494,6 +503,49 @@
         <div class="pool-editor-actions">
           <button class="button button-outline" data-close-roster>취소</button>
           <button class="button button-primary" id="apply-pool-button">목록 저장</button>
+        </div>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="champion-pool-picker-modal" hidden>
+      <section class="modal champion-pool-picker-modal panel" role="dialog" aria-modal="true" aria-labelledby="champion-pool-picker-title">
+        <button class="modal-close" data-close-champion-pool-picker aria-label="닫기">×</button>
+        <div class="eyebrow">ADD CHAMPION</div>
+        <h2 id="champion-pool-picker-title">챔피언 목록에 추가</h2>
+        <div class="champion-pool-picker-controls">
+          <label for="champion-pool-picker-lane">추가할 목록
+            <select id="champion-pool-picker-lane">
+              <option value="TOP">탑</option>
+              <option value="JUNGLE">정글</option>
+              <option value="MID">미드</option>
+              <option value="ADC">원딜</option>
+              <option value="SUPPORT">서폿</option>
+              <option value="OP">OP</option>
+            </select>
+          </label>
+          <label class="champion-pool-picker-search" for="champion-pool-picker-search">챔피언 검색
+            <input id="champion-pool-picker-search" type="search" placeholder="한국어, 영어 또는 영타" autocomplete="off" />
+          </label>
+        </div>
+        <div class="champion-pool-picker-grid" id="champion-pool-picker-grid"></div>
+        <div class="pool-editor-actions">
+          <button class="button button-outline" data-close-champion-pool-picker>닫기</button>
+        </div>
+      </section>
+    </div>
+
+    <div class="modal-backdrop" id="temporary-champion-modal" hidden>
+      <section class="modal temporary-champion-modal panel" role="dialog" aria-modal="true" aria-labelledby="temporary-champion-title">
+        <button class="modal-close" data-close-temporary-champion aria-label="닫기">×</button>
+        <div class="eyebrow">TEMPORARY CHAMPION</div>
+        <h2 id="temporary-champion-title">신챔 임시 등록</h2>
+        <p class="modal-description">공식 챔피언 데이터에 반영되기 전 사용할 이름을 입력하세요. 임시 챔피언은 이미지 없이 표시됩니다.</p>
+        <label class="temporary-champion-field" for="temporary-champion-name">챔피언 이름
+          <input id="temporary-champion-name" type="text" maxlength="32" autocomplete="off" />
+        </label>
+        <div class="pool-editor-actions">
+          <button class="button button-outline" data-close-temporary-champion>취소</button>
+          <button class="button button-primary" id="register-temporary-champion" type="button">등록</button>
         </div>
       </section>
     </div>

@@ -14,6 +14,10 @@ const POOL = {
   ADC: ["Aphelios", "Ashe", "Caitlyn", "Draven", "Ezreal", "Jhin", "Jinx", "Kaisa", "Kalista", "KogMaw", "Lucian", "MissFortune", "Samira", "Sivir", "Smolder", "Tristana", "Twitch", "Varus", "Xayah", "Zeri"],
   SUPPORT: ["Alistar", "Bard", "Braum", "Janna", "Leona", "Lulu", "Milio", "Nami", "Nautilus", "Rakan", "Renata", "Rell", "Senna", "Seraphine", "Soraka", "TahmKench", "Thresh", "Yuumi", "Poppy", "Rumble"],
 };
+const OP_CHAMPIONS = [];
+const POOL_LANE_IDS = [...LANES.map(({ id }) => id), "OP"];
+const TEXT_CHAMPION_CATEGORIES = [...LANES, { id: "OP", label: "OP", mark: "OP" }];
+const CHAMPION_POOL_LEAGUES = ["LCK", "LCK CL"];
 
 const CHAMPION_ID_ALIASES = { wukong: "monkeyking", nunuandwillump: "nunu", renataglasc: "renata" };
 const DRAFT_SEQUENCE = [
@@ -50,6 +54,7 @@ const DEFAULT_STATE = {
   actionHistory: [],
   gameResults: {},
   pools: null,
+  temporaryChampions: [],
   teamRosters: {},
   leagueDrafts: {},
   actions: Array(20).fill(null),
@@ -58,6 +63,7 @@ const DEFAULT_STATE = {
 let state = { ...DEFAULT_STATE };
 let championList = [];
 let championVersion = "";
+let championListViewMode = "CARDS";
 let authenticatedUser = null;
 let registeredTeamRosters = {};
 let teamRostersLoaded = false;
@@ -463,6 +469,49 @@ function isMatchOpeningGame(gameNumber) {
   return matchStartGame(number) === number;
 }
 
+function normalizePoolGroup(value) {
+  const pools = {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return pools;
+  POOL_LANE_IDS.forEach((laneId) => {
+    if (Array.isArray(value[laneId])) {
+      pools[laneId] = [...new Set(value[laneId].filter((id) => typeof id === "string" && id.trim()))];
+    }
+  });
+  return pools;
+}
+
+function normalizeSavedPools(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const isLeagueScoped = CHAMPION_POOL_LEAGUES.some((league) => (
+    value[league] && typeof value[league] === "object" && !Array.isArray(value[league])
+  ));
+  if (!isLeagueScoped) {
+    const legacyPools = normalizePoolGroup(value);
+    return Object.fromEntries(CHAMPION_POOL_LEAGUES.map((league) => [league, { ...legacyPools }]));
+  }
+  return Object.fromEntries(CHAMPION_POOL_LEAGUES.map((league) => [
+    league,
+    normalizePoolGroup(value[league]),
+  ]));
+}
+
+function normalizeTemporaryChampions(value) {
+  if (!Array.isArray(value)) return [];
+  const ids = new Set();
+  const names = new Set();
+  return value.flatMap((entry) => {
+    if (typeof entry?.id !== "string" || !/^custom-[a-z0-9-]+$/i.test(entry.id)
+      || typeof entry.name !== "string") return [];
+    const id = entry.id.trim();
+    const name = entry.name.trim();
+    const nameKey = name.toLocaleLowerCase("ko");
+    if (!name || name.length > 32 || ids.has(id) || names.has(nameKey)) return [];
+    ids.add(id);
+    names.add(nameKey);
+    return [{ id, name }];
+  });
+}
+
 function loadState() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
@@ -543,7 +592,8 @@ function loadState() {
       gameMetadata,
       actionHistory: Array.isArray(saved.actionHistory) ? saved.actionHistory : [],
       gameResults: saved.gameResults && typeof saved.gameResults === "object" ? saved.gameResults : {},
-      pools: saved.pools && typeof saved.pools === "object" ? saved.pools : null,
+      pools: normalizeSavedPools(saved.pools),
+      temporaryChampions: normalizeTemporaryChampions(saved.temporaryChampions),
       leagueDrafts: saved.leagueDrafts && typeof saved.leagueDrafts === "object" && !Array.isArray(saved.leagueDrafts)
         ? saved.leagueDrafts
         : {},
@@ -700,9 +750,23 @@ function championById(id) {
     || championList.find((champion) => champion.name === id);
 }
 
+function championImageUrl(champion) {
+  return champion?.image?.full && championVersion
+    ? `https://ddragon.leagueoflegends.com/cdn/${championVersion}/img/champion/${champion.image.full}`
+    : "";
+}
+
+function defaultChampionPools() {
+  return Object.fromEntries(POOL_LANE_IDS.map((laneId) => [
+    laneId,
+    laneId === "OP" ? [...OP_CHAMPIONS] : [...POOL[laneId]],
+  ]));
+}
+
 function poolForLane(laneId) {
-  const saved = state.pools?.[laneId];
-  return Array.isArray(saved) ? saved : POOL[laneId] || [];
+  const saved = state.pools?.[state.leagueMode]?.[laneId];
+  if (Array.isArray(saved)) return saved;
+  return laneId === "OP" ? OP_CHAMPIONS : POOL[laneId] || [];
 }
 
 function excludedChampionIds() {
@@ -731,13 +795,19 @@ function makeChampionCard(champion) {
 
   const imageWrap = document.createElement("span");
   imageWrap.className = "champion-image-wrap";
-  const image = document.createElement("img");
-  image.className = "champion-image";
-  image.alt = "";
-  image.loading = "lazy";
-  image.src = `https://ddragon.leagueoflegends.com/cdn/${championVersion}/img/champion/${champion.image.full}`;
-  image.addEventListener("error", () => { image.hidden = true; });
-  imageWrap.appendChild(image);
+  const imageUrl = championImageUrl(champion);
+  if (imageUrl) {
+    const image = document.createElement("img");
+    image.className = "champion-image";
+    image.alt = "";
+    image.loading = "lazy";
+    image.src = imageUrl;
+    image.addEventListener("error", () => { image.hidden = true; });
+    imageWrap.appendChild(image);
+  } else {
+    imageWrap.classList.add("champion-image-placeholder");
+    imageWrap.textContent = champion.name;
+  }
 
   const laneMark = document.createElement("span");
   laneMark.className = "champion-lane";
@@ -921,11 +991,13 @@ function championSearchTerms(value) {
     const clean = normalized.replace(/[^a-z0-9가-힣ㄱ-ㅎㅏ-ㅣ]/g, "");
     if (clean) terms.add(clean);
     if (/[a-z]/i.test(source)) {
-      const jamo = dubeolsikToJamo(source);
-      const cleanJamo = jamo.replace(/[^a-z0-9가-힣ㄱ-ㅎㅏ-ㅣ]/gi, "");
-      if (cleanJamo) terms.add(cleanJamo);
-      const composed = composeHangulJamo(jamo).replace(/[^a-z0-9가-힣ㄱ-ㅎㅏ-ㅣ]/gi, "");
-      if (composed) terms.add(composed);
+      [source, source.toLowerCase()].forEach((keyboardInput) => {
+        const jamo = dubeolsikToJamo(keyboardInput);
+        const cleanJamo = jamo.replace(/[^a-z0-9가-힣ㄱ-ㅎㅏ-ㅣ]/gi, "");
+        if (cleanJamo) terms.add(cleanJamo);
+        const composed = composeHangulJamo(jamo).replace(/[^a-z0-9가-힣ㄱ-ㅎㅏ-ㅣ]/gi, "");
+        if (composed) terms.add(composed);
+      });
     }
   });
   return [...terms].filter(Boolean);
@@ -947,25 +1019,40 @@ function championMatchesSearch(champion, search) {
   });
 }
 
-function renderChampions() {
-  const grid = $("champion-grid");
-  const selected = state.activeLane === "ALL"
+function championEntriesForLane(laneId, search = state.search) {
+  const selected = laneId === "ALL"
     ? championList.map((champion) => champion.id)
-    : poolForLane(state.activeLane);
+    : poolForLane(laneId);
   const seen = new Set();
-  const entries = selected
+  return selected
     .filter((id) => !seen.has(id) && seen.add(id))
     .map(championById)
-    .filter((champion) => champion && championMatchesSearch(champion, state.search))
+    .filter((champion) => champion && championMatchesSearch(champion, search))
     .sort((a, b) => a.name.localeCompare(b.name, "ko"));
-  grid.replaceChildren();
+}
+
+function renderChampions() {
+  const grid = $("champion-grid");
+  const textMode = championListViewMode === "TEXT";
+  $("lane-tabs").hidden = textMode;
+  grid.classList.toggle("text-champion-grid", textMode);
   if (!championList.length) {
+    grid.replaceChildren();
+    grid.appendChild(makeNoBanCard(textMode));
     const message = document.createElement("div");
     message.className = "empty-pool";
     message.textContent = "챔피언 정보를 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요.";
     grid.appendChild(message);
     return;
   }
+  if (textMode) {
+    renderTextChampionCategories(grid);
+    return;
+  }
+  const entries = championEntriesForLane(state.activeLane);
+  const selectedThisGame = new Set(state.actions.filter(Boolean).map((entry) => entry.id));
+  grid.classList.remove("has-no-ban");
+  grid.replaceChildren();
   if (!entries.length) {
     const message = document.createElement("div");
     message.className = "empty-pool";
@@ -974,21 +1061,166 @@ function renderChampions() {
   } else {
     entries.forEach((champion) => grid.appendChild(makeChampionCard(champion)));
   }
-  if (actionAt(selectedSlotIndex ?? currentStep())?.kind === "BAN") {
-    const noBan = document.createElement("button");
-    noBan.type = "button";
-    noBan.className = "no-ban-card";
-    noBan.textContent = "노밴";
-    noBan.title = "현재 밴 슬롯을 비워 둡니다.";
-    noBan.addEventListener("click", chooseNoBan);
-    grid.prepend(noBan);
-  }
+  grid.prepend(makeNoBanCard());
   const unavailable = [...excludedChampionIds()].filter((id) => entries.some((champion) => champion.id === id)).length;
   $("champion-total").textContent = `${entries.length}명`;
   $("lane-all-count").textContent = String(championList.length);
   $("pool-count").textContent = unavailable
     ? `${entries.length}명 · ${unavailable}명 비활성`
     : state.activeLane === "ALL" ? `전체 챔피언 · ${entries.length}명` : `포지션 추천 · ${entries.length}명`;
+}
+
+function renderTextChampionCategories(grid) {
+  const selectedThisGame = new Set(state.actions.filter(Boolean).map((entry) => entry.id));
+  const entriesByCategory = TEXT_CHAMPION_CATEGORIES.map((category) => ({
+    ...category,
+    entries: championEntriesForLane(category.id)
+      .filter((champion) => !selectedThisGame.has(champion.id)),
+  }));
+  const allVisibleEntries = entriesByCategory.flatMap(({ entries }) => entries);
+  const uniqueVisibleIds = new Set(allVisibleEntries.map((champion) => champion.id));
+  grid.replaceChildren();
+  grid.appendChild(makeNoBanCard(true));
+  entriesByCategory.forEach((category) => {
+    const section = document.createElement("section");
+    section.className = "champion-text-category";
+    section.dataset.lane = category.id;
+    const heading = document.createElement("div");
+    heading.className = "champion-text-category-heading";
+    const title = document.createElement("h3");
+    title.textContent = category.label;
+    const count = document.createElement("span");
+    count.textContent = `${category.entries.length}`;
+    heading.append(title, count);
+    const list = document.createElement("div");
+    list.className = "champion-text-category-list";
+    if (category.entries.length) {
+      category.entries.forEach((champion) => list.appendChild(makeTextChampionButton(champion)));
+    } else {
+      const empty = document.createElement("span");
+      empty.className = "champion-text-category-empty";
+      empty.textContent = state.search.trim() ? "검색 결과 없음" : "등록된 챔피언 없음";
+      list.appendChild(empty);
+    }
+    list.appendChild(makeChampionPoolAddButton(category.id));
+    section.append(heading, list);
+    grid.appendChild(section);
+  });
+  $("champion-total").textContent = `${uniqueVisibleIds.size}명`;
+  $("lane-all-count").textContent = String(championList.length);
+  $("pool-count").textContent = `텍스트 목록 · ${allVisibleEntries.length}개 · 6개 분류`;
+}
+
+function makeNoBanCard(textMode = false) {
+  const noBan = document.createElement("button");
+  noBan.type = "button";
+  noBan.className = `no-ban-card${textMode ? " text-no-ban-card" : ""}`;
+  noBan.textContent = "노밴";
+  noBan.title = "현재 밴 슬롯을 비워 둡니다.";
+  const step = selectedSlotIndex !== null && !state.actions[selectedSlotIndex]
+    ? selectedSlotIndex
+    : currentStep();
+  noBan.disabled = actionAt(step)?.kind !== "BAN";
+  noBan.addEventListener("click", chooseNoBan);
+  return noBan;
+}
+
+function makeTextChampionButton(champion) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "champion-text-button";
+  button.textContent = [...champion.name].slice(0, 4).join("");
+  button.title = `${champion.name} 선택`;
+  button.setAttribute("aria-label", `${champion.name} 선택`);
+  button.disabled = currentStep() === -1;
+  button.addEventListener("click", () => chooseChampion(champion.id));
+  return button;
+}
+
+function makeChampionPoolAddButton(laneId) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "champion-text-button champion-pool-add-button";
+  button.textContent = "+ 추가";
+  button.title = `${TEXT_CHAMPION_CATEGORIES.find((category) => category.id === laneId)?.label} 목록에 챔피언 추가`;
+  button.addEventListener("click", () => openChampionPoolPicker(laneId));
+  return button;
+}
+
+function makeChampionPoolPickerCard(champion) {
+  const card = document.createElement("button");
+  card.type = "button";
+  card.className = "champion-card pool-picker-card";
+  card.title = `${champion.name}을(를) 목록에 추가`;
+  const imageWrap = document.createElement("span");
+  imageWrap.className = "champion-image-wrap";
+  const imageUrl = championImageUrl(champion);
+  if (imageUrl) {
+    const image = document.createElement("img");
+    image.className = "champion-image";
+    image.alt = "";
+    image.loading = "lazy";
+    image.src = imageUrl;
+    image.addEventListener("error", () => { image.hidden = true; });
+    imageWrap.appendChild(image);
+  } else {
+    imageWrap.classList.add("champion-image-placeholder");
+    imageWrap.textContent = champion.name;
+  }
+  const name = document.createElement("span");
+  name.className = "champion-name";
+  name.textContent = champion.name;
+  card.append(imageWrap, name);
+  card.addEventListener("click", () => addChampionToPool(champion.id));
+  return card;
+}
+
+function renderChampionPoolPicker() {
+  const grid = $("champion-pool-picker-grid");
+  const laneId = $("champion-pool-picker-lane").value;
+  const inPool = new Set(poolForLane(laneId));
+  const search = $("champion-pool-picker-search").value;
+  const entries = championList
+    .filter((champion) => !inPool.has(champion.id) && championMatchesSearch(champion, search))
+    .sort((a, b) => a.name.localeCompare(b.name, "ko"));
+  grid.replaceChildren();
+  if (!entries.length) {
+    const message = document.createElement("div");
+    message.className = "empty-pool";
+    message.textContent = search.trim() ? "검색 결과가 없습니다." : "이 목록에 추가할 챔피언이 없습니다.";
+    grid.appendChild(message);
+    return;
+  }
+  entries.forEach((champion) => grid.appendChild(makeChampionPoolPickerCard(champion)));
+}
+
+function openChampionPoolPicker(laneId = state.activeLane) {
+  $("champion-pool-picker-lane").value = laneId === "ALL" ? "TOP" : laneId;
+  $("champion-pool-picker-search").value = "";
+  renderChampionPoolPicker();
+  $("champion-pool-picker-modal").hidden = false;
+  $("champion-pool-picker-search").focus();
+}
+
+function closeChampionPoolPicker() {
+  $("champion-pool-picker-modal").hidden = true;
+  $("champion-search").focus();
+}
+
+function addChampionToPool(championId) {
+  const champion = championById(championId);
+  const laneId = $("champion-pool-picker-lane").value;
+  if (!champion || !POOL_LANE_IDS.includes(laneId)) {
+    showToast("챔피언 목록을 확인하지 못했습니다.", "error");
+    return;
+  }
+  const leaguePools = { ...(state.pools?.[state.leagueMode] || {}) };
+  leaguePools[laneId] = [...new Set([...poolForLane(laneId), championId])];
+  state.pools = { ...(state.pools || {}), [state.leagueMode]: leaguePools };
+  persistState();
+  renderChampions();
+  closeChampionPoolPicker();
+  showToast(`${champion.name}을(를) ${laneId === "OP" ? "OP" : LANES.find((lane) => lane.id === laneId).label} 목록에 추가했습니다.`);
 }
 
 async function loadChampions() {
@@ -1006,11 +1238,20 @@ async function loadChampions() {
       name: champion.name,
       image: champion.image,
     }));
+    championList.push(...state.temporaryChampions.map((champion) => ({
+      ...champion,
+      image: null,
+      temporary: true,
+    })));
     renderChampions();
     renderDraftHistory();
   } catch (error) {
     console.error("Could not load champion data.", error);
-    championList = [];
+    championList = state.temporaryChampions.map((champion) => ({
+      ...champion,
+      image: null,
+      temporary: true,
+    }));
     renderChampions();
     showToast("챔피언 이미지를 불러오지 못했습니다. 인터넷 연결 상태를 확인해 주세요.", "error", 5500);
   }
@@ -1084,10 +1325,13 @@ function makeSlot(index, kind) {
   if (entry) {
     const champion = entry.noBan ? null : championById(entry.id);
     if (champion) {
-      const image = document.createElement("img");
-      image.src = `https://ddragon.leagueoflegends.com/cdn/${championVersion}/img/champion/${champion.image.full}`;
-      image.alt = "";
-      avatar.appendChild(image);
+      const imageUrl = championImageUrl(champion);
+      if (imageUrl) {
+        const image = document.createElement("img");
+        image.src = imageUrl;
+        image.alt = "";
+        avatar.appendChild(image);
+      } else slot.classList.add("temporary-champion-slot");
       name.textContent = champion.name;
     }
     if (entry.noBan) name.textContent = "노밴";
@@ -1567,6 +1811,17 @@ function renderLeagueModeButtons() {
     button.classList.toggle("active", active);
     button.setAttribute("aria-pressed", String(active));
   });
+}
+
+function setChampionListViewMode(mode) {
+  if (!["CARDS", "TEXT"].includes(mode) || championListViewMode === mode) return;
+  championListViewMode = mode;
+  document.querySelectorAll("[data-champion-view-mode]").forEach((button) => {
+    const active = button.dataset.championViewMode === mode;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+  renderChampions();
 }
 
 function setLeagueMode(leagueMode) {
@@ -2055,11 +2310,11 @@ function openSettings() {
 }
 
 function writePoolEditor(pools) {
-  LANES.forEach((lane) => {
-    const names = (pools[lane.id] || []).map((id) => championById(id)?.name).filter(Boolean);
-    $(`pool-${lane.id.toLowerCase()}`).value = names.join(", ");
+  POOL_LANE_IDS.forEach((laneId) => {
+    const names = (pools[laneId] || []).map((id) => championById(id)?.name).filter(Boolean);
+    $(`pool-${laneId.toLowerCase()}`).value = names.join(", ");
   });
-  const total = new Set(LANES.flatMap((lane) => pools[lane.id] || [])).size;
+  const total = new Set(POOL_LANE_IDS.flatMap((laneId) => pools[laneId] || [])).size;
   $("roster-count-note").textContent = `${total}명의 챔피언이 포지션 리스트에 포함됩니다.`;
 }
 
@@ -2068,7 +2323,8 @@ function openRosterEditor() {
     showToast("챔피언 정보를 불러온 뒤 목록을 편집할 수 있습니다.", "error");
     return;
   }
-  writePoolEditor(state.pools || POOL);
+  $("pool-editor-league").textContent = state.leagueMode;
+  writePoolEditor(Object.fromEntries(POOL_LANE_IDS.map((laneId) => [laneId, poolForLane(laneId)])));
   $("roster-modal").hidden = false;
   $("pool-top").focus();
 }
@@ -2086,10 +2342,10 @@ function applyChampionPools() {
   });
   const pools = {};
   const unknownNames = [];
-  LANES.forEach((lane) => {
-    const value = $(`pool-${lane.id.toLowerCase()}`).value;
+  POOL_LANE_IDS.forEach((laneId) => {
+    const value = $(`pool-${laneId.toLowerCase()}`).value;
     const names = value.split(/[,，\n\r]+/).map((name) => name.trim()).filter(Boolean);
-    pools[lane.id] = [...new Set(names.map((name) => {
+    pools[laneId] = [...new Set(names.map((name) => {
       const championId = nameToId.get(name.toLocaleLowerCase("ko"));
       if (!championId) unknownNames.push(name);
       return championId;
@@ -2099,11 +2355,59 @@ function applyChampionPools() {
     showToast(`목록에서 찾지 못한 챔피언: ${[...new Set(unknownNames)].join(", ")}`, "error", 6000);
     return;
   }
-  state.pools = pools;
+  state.pools = {
+    ...(state.pools || {}),
+    [state.leagueMode]: pools,
+  };
   persistState();
   renderChampions();
   closeRosterEditor();
-  showToast("포지션별 챔피언 리스트를 저장했습니다.");
+  showToast(`${state.leagueMode} 챔피언 리스트를 저장했습니다.`);
+}
+
+function openTemporaryChampionModal() {
+  if (!authenticatedUser?.isAdmin) {
+    showToast("관리자 권한이 필요합니다.", "error");
+    return;
+  }
+  $("temporary-champion-name").value = "";
+  $("temporary-champion-modal").hidden = false;
+  $("temporary-champion-name").focus();
+}
+
+function closeTemporaryChampionModal() {
+  $("temporary-champion-modal").hidden = true;
+  if (authenticatedUser?.isAdmin) $("temporary-champion-add-button").focus();
+  else $("champion-search").focus();
+}
+
+function registerTemporaryChampion() {
+  if (!authenticatedUser?.isAdmin) {
+    showToast("관리자 권한이 필요합니다.", "error");
+    return;
+  }
+  const name = $("temporary-champion-name").value.trim();
+  if (!name) {
+    showToast("챔피언 이름을 입력해 주세요.", "error");
+    $("temporary-champion-name").focus();
+    return;
+  }
+  const nameKey = name.toLocaleLowerCase("ko");
+  if (championList.some((champion) => champion.name.toLocaleLowerCase("ko") === nameKey)) {
+    showToast("같은 이름의 챔피언이 이미 등록되어 있습니다.", "error");
+    return;
+  }
+  let id = "";
+  do {
+    id = `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  } while (championList.some((champion) => champion.id === id));
+  const champion = { id, name, image: null, temporary: true };
+  state.temporaryChampions.push({ id, name });
+  championList.push(champion);
+  persistState();
+  renderChampions();
+  closeTemporaryChampionModal();
+  showToast(`${name}을(를) 임시 챔피언으로 등록했습니다.`);
 }
 
 function closeSettings() {
@@ -2121,6 +2425,7 @@ function updateSettingsAuthStatus() {
   $("session-label").textContent = email || "로그인 필요";
   $("session-status").classList.toggle("connected", Boolean(email));
   $("admin-nav").hidden = !authenticatedUser?.isAdmin;
+  $("temporary-champion-add-button").hidden = !authenticatedUser?.isAdmin;
   updateSharedRecordsStatus(sharedRecordsMode === "remote"
     ? `공용 Drafts 연결됨 · ${state.records.length.toLocaleString("ko-KR")}세트`
     : sharedRecordsMode === "local" ? "로컬 미리보기 · 공용 시트 API 없음" : "공용 Drafts 연결을 확인하는 중입니다.");
@@ -2739,11 +3044,14 @@ function makeDraftArchiveChampionCell(slot, kind, pickIndex, side, pickRole) {
     cell.textContent = entry.id || "—";
     return cell;
   }
-  const image = document.createElement("img");
-  image.className = "draft-archive-champion-image";
-  image.src = `https://ddragon.leagueoflegends.com/cdn/${championVersion}/img/champion/${champion.image.full}`;
-  image.alt = "";
-  image.loading = "lazy";
+  const imageUrl = championImageUrl(champion);
+  const image = imageUrl ? document.createElement("img") : null;
+  if (image) {
+    image.className = "draft-archive-champion-image";
+    image.src = imageUrl;
+    image.alt = "";
+    image.loading = "lazy";
+  }
   const name = document.createElement("span");
   name.className = "draft-archive-champion-name";
   name.textContent = champion.name;
@@ -2763,7 +3071,7 @@ function makeDraftArchiveChampionCell(slot, kind, pickIndex, side, pickRole) {
   if (pickRole === "first-pick") {
     content.append(name, image, positionSlot);
   } else {
-    content.append(positionSlot, image, name);
+    content.append(positionSlot, ...(image ? [image] : []), name);
   }
   cell.appendChild(content);
   return cell;
@@ -3643,9 +3951,10 @@ function championDisplayName(id) {
 
 function createPlayerMatchupChampionImage(id) {
   const champion = championById(id);
-  if (!champion || !championVersion) return null;
+  const imageUrl = championImageUrl(champion);
+  if (!imageUrl) return null;
   const image = document.createElement("img");
-  image.src = `https://ddragon.leagueoflegends.com/cdn/${championVersion}/img/champion/${champion.image.full}`;
+  image.src = imageUrl;
   image.alt = "";
   image.loading = "lazy";
   image.addEventListener("error", () => { image.hidden = true; });
@@ -4319,9 +4628,10 @@ function renderChampionRateAnalysisPanel(mode, selectedChampion, selectedLane, r
       const nameCell = document.createElement("td");
       nameCell.className = "champion-rate-name";
       const relationChampion = championById(entry.champion);
-      if (relationChampion) {
+      const relationImageUrl = championImageUrl(relationChampion);
+      if (relationImageUrl) {
         const image = document.createElement("img");
-        image.src = `https://ddragon.leagueoflegends.com/cdn/${championVersion}/img/champion/${relationChampion.image.full}`;
+        image.src = relationImageUrl;
         image.alt = "";
         image.loading = "lazy";
         image.addEventListener("error", () => { image.hidden = true; });
@@ -4584,9 +4894,10 @@ function renderChampionRates() {
       const nameCell = document.createElement("td");
       nameCell.className = "champion-rate-name";
       const champion = championById(stats.champion);
-      if (champion) {
+      const imageUrl = championImageUrl(champion);
+      if (imageUrl) {
         const image = document.createElement("img");
-        image.src = `https://ddragon.leagueoflegends.com/cdn/${championVersion}/img/champion/${champion.image.full}`;
+        image.src = imageUrl;
         image.alt = "";
         image.loading = "lazy";
         image.addEventListener("error", () => { image.hidden = true; });
@@ -4710,9 +5021,10 @@ function openChampionRateDetails(lane, stats) {
       const card = document.createElement("article");
       card.className = "champion-rate-matchup-card";
       const opponentChampion = championById(opponent);
-      if (opponentChampion) {
+      const imageUrl = championImageUrl(opponentChampion);
+      if (imageUrl) {
         const image = document.createElement("img");
-        image.src = `https://ddragon.leagueoflegends.com/cdn/${championVersion}/img/champion/${opponentChampion.image.full}`;
+        image.src = imageUrl;
         image.alt = "";
         image.loading = "lazy";
         image.addEventListener("error", () => { image.hidden = true; });
@@ -5608,6 +5920,8 @@ function initForm() {
   $("settings-modal").addEventListener("click", (event) => { if (event.target === $("settings-modal")) closeSettings(); });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !$("center-popup-modal").hidden) closeCenterPopup();
+    if (event.key === "Escape" && !$("champion-pool-picker-modal").hidden) closeChampionPoolPicker();
+    if (event.key === "Escape" && !$("temporary-champion-modal").hidden) closeTemporaryChampionModal();
     if (event.key === "Escape" && !$("settings-modal").hidden) closeSettings();
     if (event.key === "Escape" && !$("roster-modal").hidden) closeRosterEditor();
     if (event.key === "Escape" && !$("champion-rate-modal").hidden) closeChampionRateDetails();
@@ -5627,6 +5941,38 @@ function initForm() {
   $("champion-search").addEventListener("input", (event) => {
     state.search = event.target.value;
     renderChampions();
+  });
+  $("champion-search").addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+    const matches = $("champion-grid").querySelectorAll(".champion-card, .champion-text-button:not(.champion-pool-add-button)");
+    if (matches.length !== 1) return;
+    event.preventDefault();
+    matches[0].click();
+  });
+  document.querySelectorAll("[data-champion-view-mode]").forEach((button) => {
+    button.addEventListener("click", () => setChampionListViewMode(button.dataset.championViewMode));
+  });
+  $("champion-pool-picker-search").addEventListener("input", renderChampionPoolPicker);
+  $("champion-pool-picker-lane").addEventListener("change", renderChampionPoolPicker);
+  document.querySelectorAll("[data-close-champion-pool-picker]").forEach((button) => {
+    button.addEventListener("click", closeChampionPoolPicker);
+  });
+  $("champion-pool-picker-modal").addEventListener("click", (event) => {
+    if (event.target === $("champion-pool-picker-modal")) closeChampionPoolPicker();
+  });
+  $("temporary-champion-add-button").addEventListener("click", openTemporaryChampionModal);
+  $("register-temporary-champion").addEventListener("click", registerTemporaryChampion);
+  $("temporary-champion-name").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229) {
+      event.preventDefault();
+      registerTemporaryChampion();
+    }
+  });
+  document.querySelectorAll("[data-close-temporary-champion]").forEach((button) => {
+    button.addEventListener("click", closeTemporaryChampionModal);
+  });
+  $("temporary-champion-modal").addEventListener("click", (event) => {
+    if (event.target === $("temporary-champion-modal")) closeTemporaryChampionModal();
   });
   $("stats-view-tabs").addEventListener("click", (event) => {
     const button = event.target.closest("[data-stats-view]");
@@ -5779,8 +6125,8 @@ function initForm() {
   $("roster-edit-button").addEventListener("click", openRosterEditor);
   $("apply-pool-button").addEventListener("click", applyChampionPools);
   $("restore-pool-button").addEventListener("click", () => {
-    writePoolEditor(POOL);
-    showToast("초기 추천 챔피언 목록을 불러왔습니다.");
+    writePoolEditor(defaultChampionPools());
+    showToast(`${state.leagueMode} 기본 챔피언 목록을 불러왔습니다.`);
   });
   document.querySelectorAll("[data-close-roster]").forEach((button) => button.addEventListener("click", closeRosterEditor));
   $("roster-modal").addEventListener("click", (event) => { if (event.target === $("roster-modal")) closeRosterEditor(); });
