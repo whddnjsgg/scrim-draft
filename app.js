@@ -1012,19 +1012,90 @@ function championSearchTerms(value) {
   return [...terms].filter(Boolean);
 }
 
+function normalizeText(value) {
+  return String(value || "").toLocaleLowerCase("ko").replace(/\s+/g, "");
+}
+
+const CHAMPION_ALIASES = {
+  "갱플랭크": ["갱플"],
+  "그라가스": ["그라", "글가"],
+  "그레이브즈": ["그브"],
+  "노틸러스": ["노틸"],
+  "누누와 윌럼프": ["누누"],
+  "니달리": ["니달"],
+  "다리우스": ["다리"],
+  "다이애나": ["다애"],
+  "드레이븐": ["드븐"],
+  "레나타 글라스크": ["레나타"],
+  "레넥톤": ["레넥"],
+  "르블랑": ["르블"],
+  "리 신": ["리신"],
+  "리산드라": ["리산"],
+  "마스터 이": ["마이"],
+  "마오카이": ["마오"],
+  "말파이트": ["말파"],
+  "모데카이저": ["모데"],
+  "모르가나": ["몰가"],
+  "문도 박사": ["문도"],
+  "미스 포츈": ["미포"],
+  "볼리베어": ["볼베"],
+  "블라디미르": ["블라디"],
+  "블리츠크랭크": ["블츠", "블크", "블리츠"],
+  "사일러스": ["사일"],
+  "세주아니": ["세주"],
+  "신 짜오": ["짜오", "신짜오"],
+  "아우렐리온 솔": ["아우솔"],
+  "아트록스": ["아트"],
+  "아펠리오스": ["아펠"],
+  "알리스타": ["알리"],
+  "오리아나": ["오리"],
+  "이렐리아": ["이렐"],
+  "이즈리얼": ["이즈"],
+  "일라오이": ["일라"],
+  "자르반 4세": ["자르반", "잘반"],
+  "카시오페아": ["카시"],
+  "카타리나": ["카타"],
+  "칼리스타": ["칼리"],
+  "케이틀린": ["케틀"],
+  "킨드레드": ["킨드"],
+  "탐 켄치": ["켄치", "탐켄"],
+  "트리스타나": ["트타", "트리"],
+  "트린다미어": ["트린"],
+  "트위스티드 페이트": ["트페", "xmfp"],
+  "판테온": ["판테", "빵테"],
+  "피들스틱": ["피들"],
+  "하이머딩거": ["하딩", "딩거"],
+};
+
+const CHAMPION_ALIASES_BY_NAME = new Map(
+  Object.entries(CHAMPION_ALIASES).map(([name, aliases]) => [normalizeText(name), aliases]),
+);
+
+function championSearchValues(champion) {
+  const aliases = CHAMPION_ALIASES_BY_NAME.get(normalizeText(champion.name)) || [];
+  const values = [champion.name, champion.id, ...aliases];
+  return values.map((value) => ({
+    normalized: normalizeText(value),
+    initials: normalizeInitials(initials(value).replace(/\s+/g, "")),
+  }));
+}
+
+function championMatchesExactSearch(champion, search) {
+  const terms = championSearchTerms(search).map(normalizeText);
+  if (!terms.length) return false;
+  const values = championSearchValues(champion).map(({ normalized }) => normalized);
+  return terms.some((term) => values.includes(term));
+}
+
 function championMatchesSearch(champion, search) {
   const terms = championSearchTerms(search);
   if (!terms.length) return true;
-  const name = champion.name.toLocaleLowerCase("ko");
-  const id = champion.id.toLocaleLowerCase("ko");
-  const compactName = name.replace(/\s+/g, "");
-  const compactId = id.replace(/\s+/g, "");
-  const championInitials = normalizeInitials(initials(name).replace(/\s+/g, ""));
+  const values = championSearchValues(champion);
   return terms.some((term) => {
     const normalizedTerm = normalizeInitials(term);
-    const compactTerm = term.replace(/\s+/g, "");
-    return name.includes(term) || compactName.includes(compactTerm) || id.includes(term)
-      || compactId.includes(compactTerm) || championInitials.includes(normalizedTerm);
+    const compactTerm = normalizeText(term);
+    return values.some(({ normalized, initials: valueInitials }) => normalized.includes(compactTerm)
+      || valueInitials.includes(normalizedTerm));
   });
 }
 
@@ -1043,11 +1114,12 @@ function championEntriesForLane(laneId, search = state.search) {
 function renderChampions() {
   const grid = $("champion-grid");
   const textMode = championListViewMode === "TEXT";
+  const showNoBan = championMatchesSearch({ id: "", name: "노밴" }, state.search);
   $("lane-tabs").hidden = textMode;
   grid.classList.toggle("text-champion-grid", textMode);
   if (!championList.length) {
     grid.replaceChildren();
-    grid.appendChild(makeNoBanCard(textMode));
+    if (showNoBan) grid.appendChild(makeNoBanCard(textMode));
     const message = document.createElement("div");
     message.className = "empty-pool";
     message.textContent = "챔피언 정보를 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요.";
@@ -1055,14 +1127,14 @@ function renderChampions() {
     return;
   }
   if (textMode) {
-    renderTextChampionCategories(grid);
+    renderTextChampionCategories(grid, showNoBan);
     return;
   }
   const entries = championEntriesForLane(state.activeLane);
   const selectedThisGame = new Set(state.actions.filter(Boolean).map((entry) => entry.id));
   grid.classList.remove("has-no-ban");
   grid.replaceChildren();
-  if (!entries.length) {
+  if (!entries.length && !showNoBan) {
     const message = document.createElement("div");
     message.className = "empty-pool";
     message.textContent = state.search.trim() ? "검색 결과가 없습니다." : "이 포지션에 등록된 챔피언이 없습니다.";
@@ -1070,7 +1142,7 @@ function renderChampions() {
   } else {
     entries.forEach((champion) => grid.appendChild(makeChampionCard(champion)));
   }
-  grid.prepend(makeNoBanCard());
+  if (showNoBan) grid.prepend(makeNoBanCard());
   const unavailable = [...excludedChampionIds()].filter((id) => entries.some((champion) => champion.id === id)).length;
   $("champion-total").textContent = `${entries.length}명`;
   $("lane-all-count").textContent = String(championList.length);
@@ -1079,7 +1151,7 @@ function renderChampions() {
     : state.activeLane === "ALL" ? `전체 챔피언 · ${entries.length}명` : `포지션 추천 · ${entries.length}명`;
 }
 
-function renderTextChampionCategories(grid) {
+function renderTextChampionCategories(grid, showNoBan) {
   const positionCategories = TEXT_CHAMPION_CATEGORIES.map((category) => ({
     ...category,
     entries: championEntriesForLane(category.id),
@@ -1090,7 +1162,14 @@ function renderTextChampionCategories(grid) {
     { id: "ALL", label: "전체", entries: allEntries },
   ];
   grid.replaceChildren();
-  grid.appendChild(makeNoBanCard(true));
+  if (showNoBan && !allEntries.length) {
+    grid.appendChild(makeNoBanCard(true));
+    $("champion-total").textContent = "0명";
+    $("lane-all-count").textContent = String(championList.length);
+    $("pool-count").textContent = "텍스트 목록 · 0개 · 6개 분류 + 전체";
+    return;
+  }
+  if (showNoBan) grid.appendChild(makeNoBanCard(true));
   entriesByCategory.forEach((category) => {
     const section = document.createElement("section");
     section.className = `champion-text-category${category.id === "ALL" ? " champion-text-category-all" : ""}`;
@@ -1483,10 +1562,13 @@ function chooseNoBan() {
   state.actionHistory = state.actionHistory.filter((index) => index !== step);
   state.actionHistory.push(step);
   selectedSlotIndex = null;
+  state.search = "";
+  $("champion-search").value = "";
   persistState();
   renderBoard();
   renderChampions();
   maybeAutoSaveCurrentGame();
+  $("champion-search").focus();
 }
 
 function clearFrom(index) {
@@ -4462,37 +4544,14 @@ function getAvailableChampionRateLeagues() {
   return analysisLeagueFiltersForMode().map(({ value }) => value);
 }
 
-function championRateSearchKey(value) {
-  return String(value || "").trim().toLocaleLowerCase("ko").replace(/[^a-z0-9가-힣ㄱ-ㅎㅏ-ㅣ]/g, "");
-}
-
-function championRateSearchTerms(value) {
-  return [...new Set(championSearchTerms(value).map(championRateSearchKey).filter(Boolean))];
-}
-
-function normalizeChampionRateInitials(value) {
-  const compoundInitials = { "ㄳ": "ㄱㅅ", "ㄵ": "ㄴㅈ", "ㄶ": "ㄴㅎ", "ㄺ": "ㄹㄱ", "ㄻ": "ㄹㅁ", "ㄼ": "ㄹㅂ", "ㄽ": "ㄹㅅ", "ㄾ": "ㄹㅌ", "ㄿ": "ㄹㅍ", "ㅀ": "ㄹㅎ", "ㅄ": "ㅂㅅ" };
-  return [...value].map((character) => compoundInitials[character] || character).join("");
-}
-
-function championRateInitials(value) {
-  return [...String(value || "").replace(/\s/g, "")].map((character) => {
-    const code = character.charCodeAt(0) - 44032;
-    return code >= 0 && code < 11172 ? "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"[Math.floor(code / 588)] : character;
-  }).join("");
-}
-
 function updateChampionRatePositionButtons(rows) {
-  const searchTerms = championRateSearchTerms($("champion-rate-search").value);
+  const search = $("champion-rate-search").value;
   const championIds = [...new Set(rows.map((row) => row.champion).filter(Boolean))];
-  const exactChampion = searchTerms.length
-    ? championIds.find((id) => searchTerms.some((term) => championRateSearchKey(id) === term
-      || championRateSearchKey(championById(id)?.name) === term))
+  const exactChampion = championSearchTerms(search).length
+    ? championIds.find((id) => championMatchesExactSearch(championById(id) || { id, name: id }, search))
     : "";
-  const matchingChampions = searchTerms.length
-    ? championIds.filter((id) => searchTerms.some((term) => championRateSearchKey(id).includes(term)
-      || championRateSearchKey(championById(id)?.name).includes(term)
-      || championRateInitials(championById(id)?.name).includes(normalizeChampionRateInitials(term))))
+  const matchingChampions = championSearchTerms(search).length
+    ? championIds.filter((id) => championMatchesSearch(championById(id) || { id, name: id }, search))
     : [];
   const selectedChampion = exactChampion || (matchingChampions.length === 1 ? matchingChampions[0] : "");
   if (selectedChampion !== championRateSelectedChampionId) {
@@ -4807,7 +4866,8 @@ function renderChampionRates() {
     return;
   }
 
-  const searchTerms = championRateSearchTerms($("champion-rate-search").value);
+  const search = $("champion-rate-search").value;
+  const hasSearch = championSearchTerms(search).length > 0;
   const aggregates = new Map(LANES.map((lane) => [lane.id, new Map()]));
   const laneForPosition = { top: "TOP", jng: "JUNGLE", jungle: "JUNGLE", mid: "MID", bot: "ADC", adc: "ADC", sup: "SUPPORT", support: "SUPPORT" };
   filtered.forEach((row) => {
@@ -4899,14 +4959,9 @@ function renderChampionRates() {
           ? stats.games
           : championRatePickFilter === "FIRST" ? stats.firstPickGames : stats.secondPickGames;
         if (!roleGames) return false;
-        if (!searchTerms.length) return true;
-        const champion = championById(stats.champion);
-        const name = champion?.name || stats.champion;
-        const normalizedName = name.replace(/\s/g, "").toLocaleLowerCase("ko");
-        const initials = championRateInitials(name);
-        return searchTerms.some((term) => normalizedName.includes(term)
-          || stats.champion.toLocaleLowerCase("en").includes(term)
-          || initials.includes(normalizeChampionRateInitials(term)));
+        if (!hasSearch) return true;
+        const champion = championById(stats.champion) || { id: stats.champion, name: stats.champion };
+        return championMatchesSearch(champion, search);
       })
       .sort((a, b) => {
         const aGames = championRatePickFilter === "ALL" ? a.games : championRatePickFilter === "FIRST" ? a.firstPickGames : a.secondPickGames;
@@ -5969,7 +6024,7 @@ function initForm() {
   });
   $("champion-search").addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
-    const matches = $("champion-grid").querySelectorAll(".champion-card:not(:disabled), .champion-text-button:not(.champion-pool-add-button):not(:disabled)");
+    const matches = $("champion-grid").querySelectorAll(".champion-card:not(:disabled), .champion-text-button:not(.champion-pool-add-button):not(:disabled), .no-ban-card:not(:disabled)");
     if (matches.length !== 1) return;
     event.preventDefault();
     matches[0].click();
