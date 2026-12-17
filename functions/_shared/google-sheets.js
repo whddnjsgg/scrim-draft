@@ -26,6 +26,7 @@ const EXTRA_HEADERS = ["league_tier", "pick_players", "record_json"];
 const REQUIRED_HEADERS = [...CORE_HEADERS, ...EXTRA_HEADERS];
 const VALID_TIERS = new Set(["LCK", "LCK CL"]);
 const GOOGLE_SCOPE = "https://www.googleapis.com/auth/spreadsheets";
+const QUOTA_ERROR_MESSAGE = "요청이 일시적으로 몰려 데이터를 불러오지 못했습니다. 약 1분 후 다시 시도해 주세요.";
 let cachedAccessToken = "";
 let cachedAccessTokenExpiresAt = 0;
 let cachedSigningKey;
@@ -112,20 +113,43 @@ async function accessToken(env) {
 }
 
 async function sheetsRequest(env, path, options = {}) {
-  const response = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${sheetId(env)}${path}`, {
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId(env)}${path}`;
+  const request = {
     ...options,
     headers: {
       Authorization: `Bearer ${await accessToken(env)}`,
       ...(options.body ? { "Content-Type": "application/json" } : {}),
       ...options.headers,
     },
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const detail = typeof result.error?.message === "string" ? result.error.message : `HTTP ${response.status}`;
-    throw new Error(`Google Sheets request failed: ${detail}`);
+  };
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const response = await fetch(url, request);
+    const result = await response.json().catch(() => ({}));
+    const googleError = result.error || {};
+    const reasons = Array.isArray(googleError.errors)
+      ? googleError.errors.map((entry) => (typeof entry?.reason === "string" ? entry.reason : "")).join(" ")
+      : "";
+    const quotaExceeded = response.status === 429
+      || googleError.status === "RESOURCE_EXHAUSTED"
+      || /quota exceeded|read requests per minute/i.test(googleError.message || "")
+      || /quota|rateLimitExceeded|userRateLimitExceeded/i.test(reasons);
+    if (response.ok) return result;
+    if (quotaExceeded) {
+      if (attempt < 2) {
+        await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 2000 : 3000));
+        continue;
+      }
+      const error = new Error(QUOTA_ERROR_MESSAGE);
+      error.status = 429;
+      error.code = "SHEETS_QUOTA_EXCEEDED";
+      throw error;
+    }
+    const detail = typeof googleError.message === "string" ? googleError.message : `HTTP ${response.status}`;
+    const error = new Error(`Google Sheets request failed: ${detail}`);
+    error.status = response.status;
+    throw error;
   }
-  return result;
+  throw new Error("Google Sheets request failed after retries.");
 }
 
 function valuesUrl(range) {

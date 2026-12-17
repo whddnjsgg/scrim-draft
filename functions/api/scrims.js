@@ -2,6 +2,8 @@ import { jsonResponse, readSession } from "../_shared/auth.js";
 import { deleteScrimRecord, readScrimRecords, writeScrimRecords } from "../_shared/google-sheets.js";
 
 const MAX_BODY_BYTES = 1_000_000;
+const QUOTA_ERROR_CODE = "SHEETS_QUOTA_EXCEEDED";
+const QUOTA_ERROR_MESSAGE = "요청이 일시적으로 몰려 데이터를 불러오지 못했습니다. 약 1분 후 다시 시도해 주세요.";
 
 function sameOrigin(request) {
   const origin = request.headers.get("Origin");
@@ -32,6 +34,9 @@ export async function onRequestGet({ request, env }) {
     return jsonResponse({ records: await readScrimRecords(env), updatedAt: new Date().toISOString() });
   } catch (error) {
     console.error("Could not read shared scrim records.", error);
+    if (error.code === QUOTA_ERROR_CODE) {
+      return jsonResponse({ error: QUOTA_ERROR_MESSAGE, code: QUOTA_ERROR_CODE }, 429);
+    }
     return jsonResponse({ error: error.message || "Could not read shared scrim records." }, 502);
   }
 }
@@ -47,8 +52,12 @@ export async function onRequestPost({ request, env }) {
     const saved = await writeScrimRecords(env, records);
     return jsonResponse({ records: saved });
   } catch (error) {
-    const status = /require|valid|exactly 20|between 1 and 100|invalid|must contain/i.test(error.message) ? 400 : 502;
+    const status = error.code === QUOTA_ERROR_CODE ? 429
+      : /require|valid|exactly 20|between 1 and 100|invalid|must contain/i.test(error.message) ? 400 : 502;
     console.error("Could not write shared scrim records.", error);
+    if (error.code === QUOTA_ERROR_CODE) {
+      return jsonResponse({ error: QUOTA_ERROR_MESSAGE, code: QUOTA_ERROR_CODE }, status);
+    }
     return jsonResponse({ error: error.message || "Could not write shared scrim records." }, status);
   }
 }
@@ -64,8 +73,12 @@ export async function onRequestDelete({ request, env }) {
       ? jsonResponse({ deleted: true, id })
       : jsonResponse({ error: "Record not found." }, 404);
   } catch (error) {
-    const status = /required|valid/i.test(error.message) ? 400 : 502;
+    const status = error.code === QUOTA_ERROR_CODE ? 429
+      : /required|valid/i.test(error.message) ? 400 : 502;
     console.error("Could not delete shared scrim record.", error);
+    if (error.code === QUOTA_ERROR_CODE) {
+      return jsonResponse({ error: QUOTA_ERROR_MESSAGE, code: QUOTA_ERROR_CODE }, status);
+    }
     return jsonResponse({ error: error.message || "Could not delete shared scrim record." }, status);
   }
 }

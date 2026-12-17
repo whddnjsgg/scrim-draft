@@ -69,8 +69,13 @@ let registeredTeamRosters = {};
 let teamRostersLoaded = false;
 let sharedRecordsMode = "pending";
 let sharedRecordsRefresh = null;
+let sharedRecordsFetchedAt = 0;
+let sharedRecordsRetryAfter = 0;
 let sharedRecordWriteQueue = Promise.resolve();
 let legacyRecordsToMigrate = [];
+const SHARED_RECORDS_CACHE_TTL = 60_000;
+const SHARED_RECORDS_QUOTA_ERROR_CODE = "SHEETS_QUOTA_EXCEEDED";
+const SHARED_RECORDS_QUOTA_ERROR_MESSAGE = "요청이 일시적으로 몰려 데이터를 불러오지 못했습니다. 약 1분 후 다시 시도해 주세요.";
 let selectedSlotIndex = null;
 let draftHistoryFilter = "ALL";
 let draftHistoryVisibleCount = 60;
@@ -2251,9 +2256,20 @@ async function sharedRecordsRequest(method = "GET", payload = null, query = "") 
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const error = new Error(result.error || `공용 기록 요청 실패 (HTTP ${response.status})`);
+    const error = new Error(result.code === SHARED_RECORDS_QUOTA_ERROR_CODE
+      ? SHARED_RECORDS_QUOTA_ERROR_MESSAGE
+      : result.error || `공용 기록 요청 실패 (HTTP ${response.status})`);
     error.status = response.status;
+    error.code = result.code;
+    if (error.code === SHARED_RECORDS_QUOTA_ERROR_CODE) {
+      sharedRecordsFetchedAt = 0;
+      sharedRecordsRetryAfter = Date.now() + SHARED_RECORDS_CACHE_TTL;
+    }
     throw error;
+  }
+  if (method !== "GET") {
+    sharedRecordsFetchedAt = 0;
+    sharedRecordsRetryAfter = 0;
   }
   return result;
 }
@@ -2285,8 +2301,11 @@ function normalizeLocalRecord(record) {
   };
 }
 
-async function refreshSharedRecords({ notify = true } = {}) {
+async function refreshSharedRecords({ notify = true, force = false } = {}) {
   if (sharedRecordsRefresh) return sharedRecordsRefresh;
+  const now = Date.now();
+  if (!force && now < sharedRecordsRetryAfter) return false;
+  if (!force && sharedRecordsMode === "remote" && now - sharedRecordsFetchedAt < SHARED_RECORDS_CACHE_TTL) return true;
   sharedRecordsRefresh = (async () => {
     if (location.protocol === "file:") {
       sharedRecordsMode = "local";
@@ -2313,6 +2332,8 @@ async function refreshSharedRecords({ notify = true } = {}) {
       state.historyUndo = [];
       legacyRecordsToMigrate = [];
       sharedRecordsMode = "remote";
+      sharedRecordsFetchedAt = Date.now();
+      sharedRecordsRetryAfter = 0;
       persistState();
       updateSharedRecordsStatus(`공용 Drafts 연결됨 · ${state.records.length.toLocaleString("ko-KR")}세트`);
       renderRecordViews();
@@ -2324,9 +2345,19 @@ async function refreshSharedRecords({ notify = true } = {}) {
         return false;
       }
       sharedRecordsMode = "unavailable";
-      updateSharedRecordsStatus(`공용 Drafts 연결 실패 · ${error.message}`);
+      if (error.code === SHARED_RECORDS_QUOTA_ERROR_CODE) {
+        sharedRecordsRetryAfter = Date.now() + SHARED_RECORDS_CACHE_TTL;
+        updateSharedRecordsStatus(SHARED_RECORDS_QUOTA_ERROR_MESSAGE);
+      } else {
+        updateSharedRecordsStatus(`공용 Drafts 연결 실패 · ${error.message}`);
+      }
       console.error("Could not load shared scrim records.", error);
-      if (notify) showToast(`공용 기록을 불러오지 못했습니다: ${error.message}`, "error", 6500);
+      if (notify) {
+        const message = error.code === SHARED_RECORDS_QUOTA_ERROR_CODE
+          ? SHARED_RECORDS_QUOTA_ERROR_MESSAGE
+          : `공용 기록을 불러오지 못했습니다: ${error.message}`;
+        showToast(message, "error", 6500);
+      }
       return false;
     }
   })().finally(() => { sharedRecordsRefresh = null; });
@@ -2927,6 +2958,31 @@ function renderDraftHistoryFilters() {
   });
 }
 
+function sortDraftHistoryByMatchup(records) {
+  const groups = new Map();
+  records.forEach((record) => {
+    const teams = [
+      record.blueTeamName || record.ourTeam || "",
+      record.redTeamName || record.opponentTeam || "",
+    ].map((team) => String(team).trim().toLocaleLowerCase("ko")).sort();
+    const key = JSON.stringify([record.date || "", ...teams]);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(record);
+  });
+
+  return [...groups.values()].flatMap((group) => {
+    const gameNumbers = group.map((record) => {
+      const match = String(record.gameNumber ?? "").match(/\d+/);
+      return match ? Number(match[0]) : null;
+    });
+    if (!gameNumbers.every((gameNumber) => Number.isSafeInteger(gameNumber))) return group;
+    return group
+      .map((record, index) => ({ record, gameNumber: gameNumbers[index], index }))
+      .sort((a, b) => a.gameNumber - b.gameNumber || a.index - b.index)
+      .map(({ record }) => record);
+  });
+}
+
 function renderDraftHistory() {
   const container = $("draft-history-groups");
   renderDraftHistoryFilters();
@@ -2966,7 +3022,8 @@ function renderDraftHistory() {
           || Number(b.gameNumber || 1) - Number(a.gameNumber || 1)
         : (a.matchDateTime || a.savedAt || "").localeCompare(b.matchDateTime || b.savedAt || "")
           || Number(a.gameNumber || 1) - Number(b.gameNumber || 1)));
-  const visibleRecords = records.slice(0, draftHistoryVisibleCount);
+  const sortedRecords = sortDraftHistoryByMatchup(records);
+  const visibleRecords = sortedRecords.slice(0, draftHistoryVisibleCount);
   const grouped = new Map();
   if (!isFlatView) {
     visibleRecords.forEach((record) => {
@@ -2976,17 +3033,17 @@ function renderDraftHistory() {
     });
   }
   container.replaceChildren();
-  $("draft-history-total").textContent = `${records.length}세트`;
-  $("draft-history-empty").hidden = records.length > 0;
-  $("draft-history-empty").querySelector("strong").textContent = selectedTeam && !records.length
+  $("draft-history-total").textContent = `${sortedRecords.length}세트`;
+  $("draft-history-empty").hidden = sortedRecords.length > 0;
+  $("draft-history-empty").querySelector("strong").textContent = selectedTeam && !sortedRecords.length
     ? `선택한 팀의 ${state.leagueMode} 밴픽 기록이 없습니다.`
-    : otherTeamFilter && !records.length
+    : otherTeamFilter && !sortedRecords.length
       ? "기타 팀의 밴픽 기록이 없습니다."
-      : draftHistoryFilter === "SCRIM" && !records.length
+      : draftHistoryFilter === "SCRIM" && !sortedRecords.length
         ? "저장된 스크림 밴픽 기록이 없습니다."
         : "아직 저장된 밴픽 기록이 없습니다.";
-  $("draft-history-load-more-wrap").hidden = visibleRecords.length >= records.length;
-  $("draft-history-load-more").textContent = `더 보기 (${visibleRecords.length} / ${records.length})`;
+  $("draft-history-load-more-wrap").hidden = visibleRecords.length >= sortedRecords.length;
+  $("draft-history-load-more").textContent = `더 보기 (${visibleRecords.length} / ${sortedRecords.length})`;
   if (isFlatView) {
     const cards = document.createElement("div");
     cards.className = "draft-history-cards draft-history-flat";
@@ -5950,7 +6007,7 @@ function initForm() {
   $("settings-button").addEventListener("click", openSettings);
   $("account-button").addEventListener("click", startGoogleLogin);
   $("settings-account-button").addEventListener("click", startGoogleLogin);
-  $("shared-records-refresh").addEventListener("click", () => void refreshSharedRecords());
+  $("shared-records-refresh").addEventListener("click", () => void refreshSharedRecords({ force: true }));
   document.querySelectorAll("[data-league-mode]").forEach((button) => {
     button.addEventListener("click", () => setLeagueMode(button.dataset.leagueMode));
   });
