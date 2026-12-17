@@ -20,6 +20,15 @@ const TEXT_CHAMPION_CATEGORIES = [...LANES, { id: "OP", label: "OP", mark: "OP" 
 const CHAMPION_POOL_LEAGUES = ["LCK", "LCK CL"];
 
 const CHAMPION_ID_ALIASES = { wukong: "monkeyking", nunuandwillump: "nunu", renataglasc: "renata" };
+function getScrimDateKey(date = new Date()) {
+  return new Date(date.getTime() + 4 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function nextScrimDateBoundary(date = new Date()) {
+  const nextUtcDay = date.getUTCHours() >= 20 ? 1 : 0;
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + nextUtcDay, 20);
+}
+
 const DRAFT_SEQUENCE = [
   ...["FIRST", "SECOND", "FIRST", "SECOND", "FIRST", "SECOND"].map((team) => ({ kind: "BAN", team })),
   ...["FIRST", "SECOND", "SECOND", "FIRST", "FIRST", "SECOND"].map((team) => ({ kind: "PICK", team })),
@@ -27,9 +36,9 @@ const DRAFT_SEQUENCE = [
   ...["SECOND", "FIRST", "FIRST", "SECOND"].map((team) => ({ kind: "PICK", team })),
 ];
 
-const now = new Date();
 const DEFAULT_STATE = {
-  date: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`,
+  date: getScrimDateKey(),
+  lastScrimDateKey: "",
   patchVersion: "",
   ourTeam: "KRX",
   opponentTeam: "",
@@ -69,6 +78,7 @@ let registeredTeamRosters = {};
 let teamRostersLoaded = false;
 let sharedRecordsMode = "pending";
 let sharedRecordsRefresh = null;
+let scrimRolloverTimerId = null;
 let sharedRecordsFetchedAt = 0;
 let sharedRecordsRetryAfter = 0;
 let sharedRecordWriteQueue = Promise.resolve();
@@ -231,7 +241,7 @@ function restoreLeagueDraft(leagueMode) {
     return;
   }
   Object.assign(state, {
-    date: DEFAULT_STATE.date,
+    date: getScrimDateKey(),
     patchVersion: "",
     ourTeam: DEFAULT_TEAM_BY_LEAGUE[leagueMode],
     opponentTeam: "",
@@ -577,6 +587,7 @@ function loadState() {
     state = {
       ...DEFAULT_STATE,
       ...saved,
+      lastScrimDateKey: typeof saved.lastScrimDateKey === "string" ? saved.lastScrimDateKey : "",
       ourTeam: typeof saved.ourTeam === "string" ? saved.ourTeam : DEFAULT_STATE.ourTeam,
       opponentTeam: matchOpponentTeams[currentMatchKey],
       matchOpponentTeams,
@@ -2064,7 +2075,11 @@ function changeGame(delta) {
   }
 }
 
-function startNewSeries() {
+function startNewSeries({
+  notify = true,
+  scrimDateKey = getScrimDateKey(),
+  clearLeagueDrafts = false,
+} = {}) {
   state.gameNumber = 1;
   state.seriesId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   selectedSlotIndex = null;
@@ -2084,13 +2099,14 @@ function startNewSeries() {
   state.result = "미정";
   state.matchType = "스크림";
   state.league = "";
+  state.date = scrimDateKey;
+  state.lastScrimDateKey = scrimDateKey;
+  if (clearLeagueDrafts) state.leagueDrafts = {};
   updateTeamChoices();
   $("blue-team").value = state.blueTeam;
   $("first-pick").value = state.firstPick;
   $("match-result").value = "미정";
   $("patch-version").value = "";
-  const date = new Date();
-  state.date = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
   $("match-date").value = state.date;
   $("opponent-team").value = state.opponentTeam;
   updateRequiredFieldIndicators();
@@ -2099,7 +2115,31 @@ function startNewSeries() {
   persistState();
   renderBoard();
   renderChampions();
-  showToast("새 스크림을 시작했습니다. 저장된 기록은 보존됩니다.");
+  if (notify) showToast("새 스크림을 시작했습니다. 저장된 기록은 보존됩니다.");
+}
+
+function checkScrimDate() {
+  const currentScrimDateKey = getScrimDateKey();
+  if (state.lastScrimDateKey === currentScrimDateKey) return false;
+  startNewSeries({ notify: false, scrimDateKey: currentScrimDateKey, clearLeagueDrafts: true });
+  return true;
+}
+
+function clearScrimDateRolloverTimer() {
+  if (scrimRolloverTimerId === null) return;
+  window.clearTimeout(scrimRolloverTimerId);
+  scrimRolloverTimerId = null;
+}
+
+function scheduleScrimDateRollover() {
+  clearScrimDateRolloverTimer();
+  const now = new Date();
+  const delay = Math.max(100, nextScrimDateBoundary(now) - now.getTime() + 100);
+  scrimRolloverTimerId = window.setTimeout(() => {
+    scrimRolloverTimerId = null;
+    checkScrimDate();
+    scheduleScrimDateRollover();
+  }, delay);
 }
 
 function ensureSeriesId() {
@@ -5996,7 +6036,7 @@ function initForm() {
   });
   $("history-undo").addEventListener("click", undoHistoryDelete);
   $("reset-game-button").addEventListener("click", resetGame);
-  $("new-series-button").addEventListener("click", startNewSeries);
+  $("new-series-button").addEventListener("click", () => startNewSeries());
   $("next-game").addEventListener("click", () => changeGame(1));
   $("previous-game").addEventListener("click", () => changeGame(-1));
   $("undo-button").addEventListener("click", () => {
@@ -6289,7 +6329,19 @@ function initForm() {
     }
   });
   window.addEventListener("focus", () => {
-    if (sharedRecordsMode === "remote") void refreshSharedRecords({ notify: false });
+    const rolledOver = checkScrimDate();
+    scheduleScrimDateRollover();
+    if (!rolledOver && sharedRecordsMode === "remote") void refreshSharedRecords({ notify: false });
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    checkScrimDate();
+    scheduleScrimDateRollover();
+  });
+  window.addEventListener("pagehide", clearScrimDateRolloverTimer);
+  window.addEventListener("pageshow", () => {
+    checkScrimDate();
+    scheduleScrimDateRollover();
   });
   window.setInterval(() => {
     if (sharedRecordsMode === "remote" && document.visibilityState === "visible") {
@@ -6299,9 +6351,11 @@ function initForm() {
 }
 
 async function init() {
-  gridArchiveMatches = await loadGridArchiveMatches();
   loadState();
   initForm();
+  checkScrimDate();
+  scheduleScrimDateRollover();
+  gridArchiveMatches = await loadGridArchiveMatches();
   renderBoard();
   renderHistory();
   renderDraftHistory();
