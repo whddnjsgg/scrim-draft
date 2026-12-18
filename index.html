@@ -308,6 +308,7 @@
                 <button type="button" class="champion-rate-analysis-toggle active" data-champion-rate-mode="MATCHUP" aria-pressed="true">매치업</button>
                 <button type="button" class="champion-rate-analysis-toggle" data-champion-rate-mode="INDIRECT" aria-pressed="false">간접 매치업</button>
                 <button type="button" class="champion-rate-analysis-toggle" data-champion-rate-mode="SYNERGY" aria-pressed="false">아군 시너지</button>
+                <button type="button" class="champion-rate-analysis-toggle" data-champion-rate-mode="MULTI" aria-pressed="false">복수 매치업</button>
               </div>
               <div class="champion-rate-patches">
                 <span class="champion-rate-filter-label">패치</span>
@@ -342,6 +343,34 @@
           </div>
           <div class="champion-rate-analysis" id="champion-rate-analysis" hidden></div>
           <div class="champion-rate-board" id="champion-rate-board"></div>
+          <section class="champion-rate-multi-matchup" id="champion-rate-multi-matchup" hidden>
+            <section class="panel champion-rate-multi-input-panel">
+              <div class="champion-rate-multi-input-heading">
+                <div>
+                  <div class="eyebrow">POSITION-LOCKED MATCHUP</div>
+                  <h2>복수 매치업</h2>
+                </div>
+                <button class="button button-outline" id="champion-rate-multi-reset" type="button">초기화</button>
+              </div>
+              <div class="champion-rate-multi-teams" id="champion-rate-multi-slots"></div>
+            </section>
+            <section class="panel champion-rate-multi-summary-panel">
+              <h3>A팀 기준 요약</h3>
+              <div class="champion-rate-multi-summary" id="champion-rate-multi-summary"></div>
+            </section>
+            <section class="panel champion-rate-multi-games-panel">
+              <h3>일치 경기</h3>
+              <div class="champion-rate-table-wrap">
+                <table class="champion-rate-multi-table">
+                  <thead><tr>
+                    <th>날짜</th><th>리그</th><th>A팀</th><th>A팀 조합</th>
+                    <th>B팀</th><th>B팀 조합</th><th>결과</th>
+                  </tr></thead>
+                  <tbody id="champion-rate-multi-rows"></tbody>
+                </table>
+              </div>
+            </section>
+          </section>
         </section>
 
         <section class="view" id="player-matchups-view">

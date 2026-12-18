@@ -590,6 +590,39 @@ kbd { padding: 2px 4px; color: #a1a39b; background: var(--surface-subtle); borde
 .champion-rate-relation-card strong { overflow: hidden; color: var(--text); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .champion-rate-relation-card span { overflow: hidden; color: var(--muted); font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
 .champion-rate-relation-card b { grid-column: 2; font: 700 11px Manrope, "Noto Sans KR", sans-serif; }
+.champion-rate-multi-matchup { display: grid; gap: 10px; }
+.champion-rate-multi-matchup[hidden] { display: none; }
+.champion-rate-multi-input-panel, .champion-rate-multi-summary-panel, .champion-rate-multi-games-panel { min-width: 0; padding: 14px; }
+.champion-rate-multi-input-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.champion-rate-multi-input-heading h2, .champion-rate-multi-summary-panel h3, .champion-rate-multi-games-panel h3 { margin: 4px 0 0; color: var(--text); font-size: 13px; }
+.champion-rate-multi-teams { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.champion-rate-multi-team { min-width: 0; padding: 10px; background: var(--surface-subtle); border: 1px solid var(--line); border-radius: 7px; }
+.champion-rate-multi-team h3 { margin: 0 0 8px; color: var(--text); font-size: 11px; }
+.champion-rate-multi-slot { display: grid; grid-template-columns: 38px minmax(0, 1fr) 30px; align-items: center; gap: 7px; margin-top: 6px; color: var(--muted); font-size: 10px; }
+.champion-rate-multi-input-wrap { position: relative; min-width: 0; }
+.champion-rate-multi-slot input { width: 100%; height: 32px; padding: 0 9px; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 5px; font-size: 10px; }
+.champion-rate-multi-clear { width: 30px; height: 30px; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 5px; font-size: 17px; line-height: 1; cursor: pointer; }
+.champion-rate-multi-clear:hover:not(:disabled) { color: var(--red); border-color: var(--red); }
+.champion-rate-multi-clear:disabled { opacity: .35; cursor: not-allowed; }
+.champion-rate-multi-suggestions { position: absolute; z-index: 8; top: calc(100% + 4px); left: 0; width: 100%; max-height: 220px; overflow-y: auto; padding: 4px; background: var(--surface-raised); border: 1px solid var(--line-strong); border-radius: 6px; box-shadow: 0 10px 24px rgba(0,0,0,.4); }
+.champion-rate-multi-suggestions[hidden] { display: none; }
+.champion-rate-multi-suggestion { width: 100%; display: block; padding: 7px 8px; color: var(--text); background: transparent; border: 0; border-radius: 4px; font-size: 10px; text-align: left; cursor: pointer; }
+.champion-rate-multi-suggestion:hover { color: var(--accent); background: var(--surface-subtle); }
+.champion-rate-multi-suggestions-empty { display: block; padding: 8px; color: var(--muted); font-size: 9px; }
+.champion-rate-multi-summary-panel h3, .champion-rate-multi-games-panel h3 { margin: 0 0 10px; }
+.champion-rate-multi-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; overflow: hidden; background: var(--line); border: 1px solid var(--line); border-radius: 7px; }
+.champion-rate-multi-stat { min-width: 0; display: flex; flex-direction: column; gap: 5px; padding: 10px; background: var(--surface); }
+.champion-rate-multi-stat span { color: var(--muted); font-size: 9px; }
+.champion-rate-multi-stat strong { color: var(--text); font: 700 13px Manrope, "Noto Sans KR", sans-serif; }
+.champion-rate-multi-table { width: 100%; min-width: 900px; border-collapse: collapse; font-size: 10px; }
+.champion-rate-multi-table th, .champion-rate-multi-table td { padding: 9px 8px; border-bottom: 1px solid rgba(255,255,255,.045); text-align: left; white-space: nowrap; }
+.champion-rate-multi-table th { color: var(--muted); border-bottom-color: var(--line); font-size: 9px; font-weight: 600; }
+.champion-rate-multi-table td { color: #c6c8c0; }
+.champion-rate-multi-team-name { margin-right: 6px; }
+.champion-rate-side-badge { min-width: 17px; display: inline-flex; height: 17px; align-items: center; justify-content: center; padding: 0 4px; border-radius: 4px; font: 700 9px Manrope, sans-serif; }
+.champion-rate-side-badge.blue { color: #9acfff; background: rgba(74,151,219,.18); }
+.champion-rate-side-badge.red { color: #ffaaa7; background: rgba(219,87,83,.18); }
+.multi-matchup-active .champion-rate-search-position-row { display: none; }
 #player-matchups-view { padding-top: 12px; }
 .player-matchup-players { display: grid; grid-template-columns: minmax(0, .9fr) auto minmax(0, .9fr) auto; align-items: end; gap: 12px; margin-bottom: 12px; padding: 14px; }
 .player-matchup-player-field { min-width: 0; display: grid; gap: 7px; color: var(--muted); font-size: 10px; }
@@ -895,6 +928,9 @@ kbd { padding: 2px 4px; color: #a1a39b; background: var(--surface-subtle); borde
   .champion-rate-search-field { flex: 1 1 190px; width: auto; }
   .champion-rate-position-buttons { margin-left: auto; }
   .champion-rate-analysis { grid-template-columns: minmax(0, 1fr); }
+  .champion-rate-multi-input-panel, .champion-rate-multi-summary-panel, .champion-rate-multi-games-panel { padding: 10px; }
+  .champion-rate-multi-teams { grid-template-columns: minmax(0, 1fr); gap: 7px; }
+  .champion-rate-multi-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .champion-rate-patches { grid-template-columns: auto minmax(0, 1fr); }
   .champion-rate-pick-filter { flex-direction: row; align-items: center; gap: 8px; }
   .champion-rate-pick-buttons { height: 31px; }

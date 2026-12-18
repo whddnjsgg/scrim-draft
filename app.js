@@ -168,6 +168,11 @@ let championRateMatchupPickFilter = "ALL";
 let championRateActiveMode = "MATCHUP";
 let championRateSelectedChampionId = "";
 let championRateSelectedLane = "";
+let championRateMultiMatchupRows = [];
+const championRateMultiMatchupSelections = {
+  A: Object.fromEntries(LANES.map(({ id }) => [id, ""])),
+  B: Object.fromEntries(LANES.map(({ id }) => [id, ""])),
+};
 let playerMatchupPickFilter = "ALL";
 let playerMatchupNames = [];
 let playerMatchupPlayersByTeam = new Map();
@@ -4115,7 +4120,7 @@ function analysisLeagueCategory(league) {
   return "";
 }
 
-function makeKrxScrimChampionRows() {
+function makeKrxScrimChampionRows(includeMatchupMetadata = false) {
   const lanePositions = { TOP: "top", JUNGLE: "jng", MID: "mid", ADC: "adc", SUPPORT: "sup" };
   return state.records
     .filter((record) => ["LCK", "LCK CL"].includes(leagueModeForRecord(record)))
@@ -4133,6 +4138,7 @@ function makeKrxScrimChampionRows() {
         const pickRole = teamPickRole(record, team);
         return [{
           id: record.id,
+          ...(includeMatchupMetadata ? { date: record.date || "", team, side: entry.team } : {}),
           game: Number(record.gameNumber) || 1,
           league: scrimLeagueForTier(leagueModeForRecord(record)),
           sourceLeague: leagueModeForRecord(record),
@@ -4148,7 +4154,7 @@ function makeKrxScrimChampionRows() {
     });
 }
 
-function getChampionRateSourceRows() {
+function getChampionRateSourceRows(includeMatchupMetadata = false) {
   const playerRows = Array.isArray(window.LCKC2026_PLAYER_DATA) ? window.LCKC2026_PLAYER_DATA : [];
   const officialRows = playerRows.flatMap((row) => {
     const league = analysisLeagueCategory(row.league);
@@ -4156,7 +4162,7 @@ function getChampionRateSourceRows() {
   });
   return [
     ...officialRows,
-    ...makeKrxScrimChampionRows(),
+    ...makeKrxScrimChampionRows(includeMatchupMetadata),
   ];
 }
 
@@ -4863,7 +4869,16 @@ function renderChampionRateAnalysisPanel(mode, selectedChampion, selectedLane, r
 function renderChampionRateAnalysis(rows, selectedChampion) {
   const analysis = $("champion-rate-analysis");
   const board = $("champion-rate-board");
+  const multiMatchup = $("champion-rate-multi-matchup");
   analysis.replaceChildren();
+  multiMatchup.hidden = championRateActiveMode !== "MULTI";
+  if (championRateActiveMode === "MULTI") {
+    analysis.hidden = true;
+    board.hidden = true;
+    championRateMultiMatchupRows = rows;
+    renderChampionRateMultiMatchup(rows);
+    return;
+  }
   analysis.classList.toggle("champion-rate-analysis-matrix", championRateActiveMode !== "MATCHUP");
   if (!selectedChampion || !championRateSelectedLane) {
     analysis.hidden = true;
@@ -4880,10 +4895,243 @@ function renderChampionRateAnalysis(rows, selectedChampion) {
   board.hidden = championRateActiveMode !== "MATCHUP";
 }
 
+function championRateMultiSelections(team) {
+  return LANES
+    .map(({ id }) => ({ position: id, champion: championRateMultiMatchupSelections[team][id] }))
+    .filter(({ champion }) => champion);
+}
+
+function championRateSameChampion(left, right) {
+  const leftId = championById(left)?.id || left;
+  const rightId = championById(right)?.id || right;
+  return normalizeChampionId(leftId) === normalizeChampionId(rightId);
+}
+
+function renderChampionRateMultiSlots() {
+  const container = $("champion-rate-multi-slots");
+  container.replaceChildren();
+  ["A", "B"].forEach((team) => {
+    const teamPanel = document.createElement("section");
+    teamPanel.className = `champion-rate-multi-team champion-rate-multi-team-${team.toLowerCase()}`;
+    const heading = document.createElement("h3");
+    heading.textContent = `${team}팀`;
+    teamPanel.appendChild(heading);
+    LANES.forEach((lane) => {
+      const row = document.createElement("div");
+      row.className = "champion-rate-multi-slot";
+      const label = document.createElement("label");
+      label.textContent = lane.label;
+      const input = document.createElement("input");
+      input.type = "search";
+      input.autocomplete = "off";
+      input.dataset.multiMatchupTeam = team;
+      input.dataset.multiMatchupPosition = lane.id;
+      input.id = `champion-rate-multi-${team.toLowerCase()}-${lane.id.toLowerCase()}`;
+      input.setAttribute("aria-label", `${team}팀 ${lane.label} 챔피언`);
+      input.setAttribute("aria-autocomplete", "list");
+      input.setAttribute("aria-expanded", "false");
+      input.setAttribute("role", "combobox");
+      input.setAttribute("aria-controls", `${input.id}-suggestions`);
+      label.htmlFor = input.id;
+      input.value = championRateMultiMatchupSelections[team][lane.id]
+        ? championDisplayName(championRateMultiMatchupSelections[team][lane.id])
+        : "";
+      const suggestions = document.createElement("div");
+      suggestions.id = `${input.id}-suggestions`;
+      suggestions.className = "champion-rate-multi-suggestions";
+      suggestions.setAttribute("role", "listbox");
+      suggestions.hidden = true;
+      const inputWrap = document.createElement("div");
+      inputWrap.className = "champion-rate-multi-input-wrap";
+      inputWrap.append(input, suggestions);
+      const clear = document.createElement("button");
+      clear.type = "button";
+      clear.className = "champion-rate-multi-clear";
+      clear.dataset.multiMatchupClear = "true";
+      clear.dataset.multiMatchupTeam = team;
+      clear.dataset.multiMatchupPosition = lane.id;
+      clear.setAttribute("aria-label", `${team}팀 ${lane.label} 챔피언 지우기`);
+      clear.textContent = "×";
+      clear.disabled = !championRateMultiMatchupSelections[team][lane.id];
+      row.append(label, inputWrap, clear);
+      teamPanel.appendChild(row);
+    });
+    container.appendChild(teamPanel);
+  });
+}
+
+function renderChampionRateMultiSuggestions(input) {
+  const suggestions = input.parentElement.querySelector(".champion-rate-multi-suggestions");
+  const team = input.dataset.multiMatchupTeam;
+  const position = input.dataset.multiMatchupPosition;
+  const selectedElsewhere = Object.entries(championRateMultiMatchupSelections)
+    .flatMap(([selectedTeam, slots]) => Object.entries(slots)
+      .filter(([selectedPosition]) => selectedTeam !== team || selectedPosition !== position)
+      .map(([, champion]) => champion))
+    .filter(Boolean);
+  const matches = championList
+    .filter((champion) => championMatchesSearch(champion, input.value))
+    .filter((champion) => !selectedElsewhere.some((selected) => championRateSameChampion(selected, champion.id)))
+    .sort((a, b) => a.name.localeCompare(b.name, "ko"))
+    .slice(0, 30);
+  suggestions.replaceChildren();
+  matches.forEach((champion) => {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.className = "champion-rate-multi-suggestion";
+    option.dataset.multiMatchupChampion = champion.id;
+    option.setAttribute("role", "option");
+    option.textContent = champion.name;
+    suggestions.appendChild(option);
+  });
+  if (!matches.length) {
+    const empty = document.createElement("span");
+    empty.className = "champion-rate-multi-suggestions-empty";
+    empty.textContent = "검색 결과가 없습니다.";
+    suggestions.appendChild(empty);
+  }
+  suggestions.hidden = false;
+  input.setAttribute("aria-expanded", "true");
+}
+
+function championRateMultiTeamRows(rows, selections, applyPickFilter = false) {
+  const selectedRows = selections.map(({ position, champion }) => rows.find((row) => (
+    normalizeLane(row.position) === position && championRateSameChampion(row.champion, champion)
+  )));
+  if (selectedRows.some((row) => !row)) return null;
+  if (applyPickFilter && championRatePickFilter !== "ALL"
+    && selectedRows.some((row) => row.pickRole !== championRatePickFilter)) return null;
+  return selectedRows;
+}
+
+function renderChampionRateMultiMatchupResults(rows) {
+  const aSelections = championRateMultiSelections("A");
+  const bSelections = championRateMultiSelections("B");
+  const summary = $("champion-rate-multi-summary");
+  const body = $("champion-rate-multi-rows");
+  const matches = [];
+  if (aSelections.length) {
+    const games = new Map();
+    rows.forEach((row) => {
+      if (!row.id || !["BLUE", "RED"].includes(String(row.side || "").toUpperCase())) return;
+      const key = championRateGameKey(row);
+      if (!games.has(key)) games.set(key, { BLUE: [], RED: [] });
+      games.get(key)[String(row.side).toUpperCase()].push(row);
+    });
+    games.forEach((sides) => {
+      const addMatch = (aSide, bSide) => {
+        const aRows = championRateMultiTeamRows(sides[aSide], aSelections, true);
+        if (!aRows) return;
+        const bRows = bSelections.length ? championRateMultiTeamRows(sides[bSide], bSelections) : [];
+        if (bSelections.length && !bRows) return;
+        const aTeam = aRows.find((row) => row.team)?.team || sides[aSide][0]?.team || "—";
+        const bTeam = (bRows.length ? bRows : sides[bSide]).find((row) => row.team)?.team || "—";
+        matches.push({
+          date: aRows[0]?.date || sides[aSide][0]?.date || "",
+          league: aRows[0]?.league || sides[aSide][0]?.league || "—",
+          aSide,
+          bSide,
+          aTeam,
+          bTeam,
+          won: Boolean(aRows[0]?.won),
+        });
+      };
+      addMatch("BLUE", "RED");
+      addMatch("RED", "BLUE");
+    });
+  }
+  matches.sort((a, b) => b.date.localeCompare(a.date));
+  const wins = matches.filter((match) => match.won).length;
+  const losses = matches.length - wins;
+  const summaryValues = [
+    ["판수", matches.length],
+    ["승", wins],
+    ["패", losses],
+    ["승률", matches.length ? `${(wins / matches.length * 100).toFixed(1)}%` : "-"],
+  ];
+  summary.replaceChildren();
+  summaryValues.forEach(([label, value]) => {
+    const stat = document.createElement("div");
+    stat.className = "champion-rate-multi-stat";
+    const title = document.createElement("span");
+    title.textContent = label;
+    const result = document.createElement("strong");
+    result.textContent = String(value);
+    if (label === "승률" && matches.length) {
+      result.classList.add(wins / matches.length >= 0.5 ? "champion-rate-win" : "champion-rate-loss");
+    }
+    stat.append(title, result);
+    summary.appendChild(stat);
+  });
+  body.replaceChildren();
+  if (!aSelections.length) {
+    const row = document.createElement("tr");
+    const message = document.createElement("td");
+    message.colSpan = 7;
+    message.className = "champion-rate-no-results";
+    message.textContent = "A팀 조합에 최소 1명 이상의 챔피언을 입력해 주세요.";
+    row.appendChild(message);
+    body.appendChild(row);
+    return;
+  }
+  if (!matches.length) {
+    const row = document.createElement("tr");
+    const message = document.createElement("td");
+    message.colSpan = 7;
+    message.className = "champion-rate-no-results";
+    message.textContent = "조건에 일치하는 경기가 없습니다.";
+    row.appendChild(message);
+    body.appendChild(row);
+    return;
+  }
+  const aCombination = aSelections.map(({ champion }) => championDisplayName(champion)).join("+");
+  const bCombination = bSelections.length
+    ? bSelections.map(({ champion }) => championDisplayName(champion)).join("+")
+    : "-";
+  matches.forEach((match) => {
+    const row = document.createElement("tr");
+    [match.date || "날짜 없음", match.league].forEach((value) => {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      row.appendChild(cell);
+    });
+    const appendTeam = (name, side) => {
+      const cell = document.createElement("td");
+      const team = document.createElement("span");
+      team.className = "champion-rate-multi-team-name";
+      team.textContent = name;
+      const badge = document.createElement("span");
+      badge.className = `champion-rate-side-badge ${side === "BLUE" ? "blue" : "red"}`;
+      badge.textContent = side === "BLUE" ? "B" : "R";
+      cell.append(team, badge);
+      row.appendChild(cell);
+    };
+    const appendCombination = (value) => {
+      const cell = document.createElement("td");
+      cell.textContent = value;
+      row.appendChild(cell);
+    };
+    appendTeam(match.aTeam, match.aSide);
+    appendCombination(aCombination);
+    appendTeam(match.bTeam, match.bSide);
+    appendCombination(bCombination);
+    const result = document.createElement("td");
+    result.className = match.won ? "champion-rate-win" : "champion-rate-loss";
+    result.textContent = match.won ? "승리" : "패배";
+    row.appendChild(result);
+    body.appendChild(row);
+  });
+}
+
+function renderChampionRateMultiMatchup(rows) {
+  renderChampionRateMultiSlots();
+  renderChampionRateMultiMatchupResults(rows);
+}
+
 function renderChampionRates() {
   const board = $("champion-rate-board");
   const total = $("champion-rate-total");
-  const sourceRows = getChampionRateSourceRows();
+  const sourceRows = getChampionRateSourceRows(championRateActiveMode === "MULTI");
   const availableLeagues = getAvailableChampionRateLeagues();
   if (!championRateLeagues) championRateLeagues = new Set(ANALYSIS_LEAGUE_FILTERS.map(({ value }) => value));
   const leagueFilters = $("champion-rate-leagues");
@@ -4953,6 +5201,7 @@ function renderChampionRates() {
     && ($("champion-rate-game-filter").value !== "1" || isMatchOpeningGame(row.game ?? row.gameNumber)));
   const selectedChampion = updateChampionRatePositionButtons(filtered);
   renderChampionRateAnalysis(filtered, selectedChampion);
+  $("champion-rates-view").classList.toggle("multi-matchup-active", championRateActiveMode === "MULTI");
   const gameCount = new Set(filtered.map(championRateGameKey)).size;
   total.textContent = `${gameCount.toLocaleString("ko-KR")}경기 · ${filtered.length.toLocaleString("ko-KR")} 포지션 기록`;
   document.querySelectorAll("[data-champion-rate-pick]").forEach((button) => {
@@ -4967,7 +5216,7 @@ function renderChampionRates() {
   });
   board.replaceChildren();
 
-  if (!sourceRows.length) {
+  if (!sourceRows.length && championRateActiveMode !== "MULTI") {
     const empty = document.createElement("section");
     empty.className = "panel empty-state champion-rate-empty";
     const icon = document.createElement("span");
@@ -4981,6 +5230,7 @@ function renderChampionRates() {
     board.appendChild(empty);
     return;
   }
+  if (championRateActiveMode === "MULTI") return;
 
   const search = $("champion-rate-search").value;
   const hasSearch = championSearchTerms(search).length > 0;
@@ -6221,6 +6471,70 @@ function initForm() {
     const button = event.target.closest("[data-champion-rate-mode]");
     if (!button) return;
     championRateActiveMode = button.dataset.championRateMode;
+    renderChampionRates();
+  });
+  const multiMatchupSlots = $("champion-rate-multi-slots");
+  multiMatchupSlots.addEventListener("focusin", (event) => {
+    const input = event.target.closest("[data-multi-matchup-team]:not([data-multi-matchup-clear])");
+    if (input) {
+      input.select();
+      renderChampionRateMultiSuggestions(input);
+    }
+  });
+  multiMatchupSlots.addEventListener("input", (event) => {
+    const input = event.target.closest("input[data-multi-matchup-team]");
+    if (!input) return;
+    const { multiMatchupTeam: team, multiMatchupPosition: position } = input.dataset;
+    championRateMultiMatchupSelections[team][position] = "";
+    input.parentElement.parentElement.querySelector(".champion-rate-multi-clear").disabled = true;
+    renderChampionRateMultiSuggestions(input);
+    renderChampionRateMultiMatchupResults(championRateMultiMatchupRows);
+  });
+  multiMatchupSlots.addEventListener("focusout", (event) => {
+    const input = event.target.closest("input[data-multi-matchup-team]");
+    if (!input) return;
+    const suggestions = input.parentElement.querySelector(".champion-rate-multi-suggestions");
+    window.setTimeout(() => {
+      suggestions.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+    }, 120);
+  });
+  multiMatchupSlots.addEventListener("keydown", (event) => {
+    const input = event.target.closest("input[data-multi-matchup-team]");
+    if (!input) return;
+    const suggestions = input.parentElement.querySelector(".champion-rate-multi-suggestions");
+    if (event.key === "Escape") {
+      suggestions.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+    } else if (event.key === "Enter" && !suggestions.hidden) {
+      event.preventDefault();
+      suggestions.querySelector("[data-multi-matchup-champion]")?.click();
+    }
+  });
+  multiMatchupSlots.addEventListener("click", (event) => {
+    const option = event.target.closest("[data-multi-matchup-champion]");
+    if (option) {
+      const input = option.closest(".champion-rate-multi-input-wrap").querySelector("input");
+      const { multiMatchupTeam: team, multiMatchupPosition: position } = input.dataset;
+      const selectedElsewhere = Object.entries(championRateMultiMatchupSelections)
+        .flatMap(([selectedTeam, slots]) => Object.entries(slots)
+          .filter(([selectedPosition]) => selectedTeam !== team || selectedPosition !== position)
+          .map(([, champion]) => champion))
+        .filter(Boolean);
+      if (selectedElsewhere.some((champion) => championRateSameChampion(champion, option.dataset.multiMatchupChampion))) return;
+      championRateMultiMatchupSelections[team][position] = option.dataset.multiMatchupChampion;
+      renderChampionRates();
+      return;
+    }
+    const clear = event.target.closest("[data-multi-matchup-clear]");
+    if (!clear || clear.disabled) return;
+    championRateMultiMatchupSelections[clear.dataset.multiMatchupTeam][clear.dataset.multiMatchupPosition] = "";
+    renderChampionRates();
+  });
+  $("champion-rate-multi-reset").addEventListener("click", () => {
+    Object.values(championRateMultiMatchupSelections).forEach((slots) => {
+      Object.keys(slots).forEach((position) => { slots[position] = ""; });
+    });
     renderChampionRates();
   });
   $("champion-rate-position-buttons").addEventListener("click", (event) => {
