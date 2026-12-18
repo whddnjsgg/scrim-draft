@@ -110,15 +110,27 @@ const ANALYSIS_LEAGUE_FILTERS = [
   { value: "LPL", label: "LPL" },
   { value: "INTERNATIONAL", label: "국제대회" },
 ];
+function analysisLeagueLabel(value) {
+  return ANALYSIS_LEAGUE_FILTERS.find((filter) => filter.value === value)?.label || value;
+}
+
 function analysisLeagueFiltersForMode(leagueMode = state.leagueMode) {
   return ANALYSIS_LEAGUE_FILTERS.filter(({ value }) => (
     value !== KRX_CL_SCRIM_LEAGUE || leagueMode === "LCK CL"
   ));
 }
-const INTERNATIONAL_LEAGUES = new Set([
-  "EWC", "FST", "MSI", "WLDs", "WORLDS", "WORLDS Play-In",
-  "Worlds", "World Championship", "WSCI",
-]);
+const INCLUDE_INTERNATIONAL_QUALIFIERS = false;
+const ALLOWED_INTERNATIONAL_TOURNAMENTS = [
+  { league: "Worlds", displayName: "World Championship", tier: "T1", order: 0, aliases: ["worlds", "wlds"], patterns: [/\bworld championship\b/, /월드 챔피언십/, /월즈/] },
+  { league: "MSI", displayName: "Mid-Season Invitational", tier: "T1", order: 1, aliases: ["msi"], patterns: [/\bmid season invitational\b/, /미드 시즌 인비테이셔널/] },
+  { league: "FST", displayName: "First Stand Tournament", tier: "T1", order: 2, minYear: 2025, aliases: ["fst"], patterns: [/\bfirst stand\b/, /퍼스트 스탠드/] },
+  { league: "EWC", displayName: "Esports World Cup", tier: "T1", order: 3, aliases: ["ewc"], patterns: [/\besports world cup\b/, /e 스포츠 월드컵/] },
+  { league: "DCGI", displayName: "Demacia Cup Global Invitational", tier: "T1", order: 4, minYear: 2026, aliases: ["dcgi"], patterns: [/\bdemacia cup global invitational\b/] },
+  { league: "ASI", displayName: "Asia Invitational", tier: "T1", order: 5, minYear: 2025, maxYear: 2025, aliases: ["asi"], patterns: [/\basia invitational\b/, /아시아 인비테이셔널/] },
+  { league: "WSCI", displayName: "World Star Challengers Invitational", tier: "T2", order: 6, minYear: 2026, aliases: ["wsci"], patterns: [/\bworld star challengers(?: invitational)?\b/] },
+  { league: "AM", displayName: "Asia Masters", tier: "T2", order: 7, minYear: 2025, aliases: ["am"], patterns: [/\basia masters\b/, /아시아 마스터즈/] },
+  { league: "ASCI", displayName: "Asia Star Challengers Invitational", tier: "T2", order: 8, minYear: 2022, maxYear: 2024, aliases: ["asci"], patterns: [/\basia star challengers invitational\b/] },
+];
 const LEAGUE_TEAM_DIRECTORY = {
   LCK: [
     { code: "KRX", official: "Kiwoom DRX", aliases: ["DRX"] },
@@ -2859,6 +2871,8 @@ function makeLckcArchiveRecords() {
       id: `oe-2026:${match.id}`,
       source: "OE",
       league,
+      tournamentName: match.tournamentName || league,
+      stage: match.stage || match.stageName || match.round || "",
       date: match.date,
       matchDateTime: match.time,
       patchVersion: match.patch,
@@ -2892,20 +2906,17 @@ function archiveRecordKey(record) {
   const teams = [record.blueTeamName, record.redTeamName]
     .map(normalizedTeamName)
     .sort();
-  return [record.date, analysisLeagueCategory(record.league), ...teams, record.gameNumber].join("|");
+  return [record.date, analysisLeagueCategory(record.league, record.date), ...teams, record.gameNumber].join("|");
 }
 
 function gridLeagueForMatch(match) {
   const categories = Array.isArray(match.tournamentCategory) ? match.tournamentCategory : [];
+  const international = matchAllowedInternationalTournament(match.tournamentName, match.date);
+  if (international) return international.allowed ? international.league : "";
   if (categories.includes("LCK CL")) return "LCK CL";
   if (categories.includes("LCK")) return "LCK";
-  const name = String(match.tournamentName || "").toLocaleLowerCase("en");
-  if (name.includes("first stand")) return "FST";
-  if (name.includes("mid-season") || name.includes("msi")) return "MSI";
-  if (name.includes("world star") || name.includes("wsci")) return "WSCI";
-  if (name.includes("worlds") || name.includes("world championship")) return "Worlds";
-  if (name.includes("esports world cup") || name.includes("ewc")) return "EWC";
-  return "INTERNATIONAL";
+  if (categories.includes("LPL")) return "LPL";
+  return analysisLeagueCategory(match.tournamentName, match.date);
 }
 
 function makeGridArchiveRecords() {
@@ -2929,6 +2940,7 @@ function makeGridArchiveRecords() {
     if (!blueTeamName || !redTeamName || !["BLUE", "RED"].includes(winnerSide) || actions.length !== 20) return [];
 
     const league = gridLeagueForMatch(match);
+    if (!league) return [];
     const leagueMode = league === "LCK" || league === "LCK CL" ? league : "";
     const blueWon = winnerSide === "BLUE";
     const firstPick = String(match.firstPickSide || "").toUpperCase() === "BLUE" ? "선픽" : "후픽";
@@ -2936,6 +2948,8 @@ function makeGridArchiveRecords() {
       id: `grid:${match.id}`,
       source: "GRID",
       league,
+      tournamentName: match.tournamentName || "",
+      stage: match.stage || match.stageName || match.round || "",
       date: match.date || "",
       patchVersion: match.patchVersion || "",
       gameNumber: match.gameNumber || 1,
@@ -3756,13 +3770,30 @@ function renderStats() {
   const recordPanel = document.createElement("section");
   recordPanel.className = "panel analysis-records";
   const heading = document.createElement("h2");
-  heading.textContent = `밴픽 기록 보기 · ${allLeaguesSelected ? "전체 리그" : selectedLeagues.join(" · ") || "리그 미선택"}`;
+  heading.textContent = `밴픽 기록 보기 · ${allLeaguesSelected ? "전체 리그" : selectedLeagues.map(analysisLeagueLabel).join(" · ") || "리그 미선택"}`;
   recordPanel.appendChild(heading);
-  [...new Set(records.map(({ record }) => record))].forEach((record) => {
+  const recordList = [...new Set(records.map(({ record }) => record))];
+  if (selectedLeagues.length === 1 && selectedLeagues[0] === "INTERNATIONAL") {
+    recordList.sort(compareInternationalTournamentRecords);
+  }
+  recordList.forEach((record) => {
     const item = document.createElement("details");
     item.className = "analysis-record";
     const summary = document.createElement("summary");
-    summary.textContent = `${record.date || "날짜 없음"} · ${record.league || (record.source === "LCKC" ? "LCK CL" : record.matchType || "스크림")} · GAME ${record.gameNumber || 1} · ${record.ourTeam || "우리 팀"} vs ${record.opponentTeam || "상대 팀"}`;
+    const tournamentDetails = internationalTournamentDetails(record);
+    const tournamentLabel = tournamentDetails?.displayName
+      || analysisLeagueLabel(record.league)
+      || (record.source === "LCKC" ? "LCK CL" : record.matchType || "스크림");
+    summary.replaceChildren(
+      document.createTextNode(`${record.date || "날짜 없음"} · ${tournamentLabel}`),
+    );
+    if (tournamentDetails?.stage) {
+      const stageBadge = document.createElement("span");
+      stageBadge.className = "international-stage-badge";
+      stageBadge.textContent = tournamentDetails.stage;
+      summary.append(" ", stageBadge);
+    }
+    summary.append(` · GAME ${record.gameNumber || 1} · ${record.ourTeam || "우리 팀"} vs ${record.opponentTeam || "상대 팀"}`);
     item.append(summary, makeRecordDetails(record));
     recordPanel.appendChild(item);
   });
@@ -4107,15 +4138,163 @@ function statsTeamsForRecord(record, selectedTeam, selectedSide) {
 
 function recordLeague(record) {
   if (record.matchType === "스크림" || !record.source) return scrimLeagueForTier(leagueModeForRecord(record));
-  return analysisLeagueCategory(record.league);
+  return analysisLeagueCategory(record.league, record.date);
 }
 
-function analysisLeagueCategory(league) {
+const INTERNATIONAL_QUALIFIER_PATTERN = /\bqualifier(?:s)?\b|\bqualifying\b|\bqualification(?:s)?\b/;
+const INTERNATIONAL_REGIONAL_EVENT_PATTERN = /\b(?:emea|americas|north america|south america|apac|asia pacific|cblol)\b/;
+const INTERNATIONAL_PLAY_IN_PATTERN = /\bplay ins?\b/;
+const INTERNATIONAL_STAGE_RULES = [
+  {
+    stage: "8강",
+    order: 3,
+    patterns: [/\bquarter\s*finals?\b/, /8강/],
+  },
+  {
+    stage: "준결승",
+    order: 4,
+    patterns: [/\bsemi\s*finals?\b/, /준\s*결승/, /4\s*강/],
+  },
+  {
+    stage: "결승전",
+    order: 5,
+    patterns: [/\bgrand\s+finals?\b/, /\bfinals?\b/, /결승\s*전?/],
+  },
+  {
+    stage: "플레이인",
+    order: 0,
+    patterns: [/\bplay ins?\b/, /플레이\s*인/],
+  },
+  {
+    stage: "스위스 스테이지",
+    order: 1,
+    patterns: [/\bswiss(?: stage)?\b/, /스위스/],
+  },
+  {
+    stage: "그룹 스테이지",
+    order: 2,
+    patterns: [/\bgroup(?: stage)?\b/, /그룹/],
+  },
+  {
+    stage: "플레이오프",
+    order: 3,
+    patterns: [/\bplay\s*offs?\b/, /\bknock\s*out\b/, /플레이\s*오프/, /브래킷/],
+  },
+];
+
+function normalizedTournamentName(value) {
+  return String(value || "")
+    .toLocaleLowerCase("en")
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9가-힣]+/g, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+function parseTournamentAndStage(value) {
+  const normalized = normalizedTournamentName(value);
+  const rule = INTERNATIONAL_STAGE_RULES.find(({ patterns }) => (
+    patterns.some((pattern) => pattern.test(normalized))
+  ));
+  if (!rule) return { tournamentName: normalized, stage: "" };
+
+  const tournamentName = rule.patterns.reduce((name, pattern) => {
+    const globalPattern = new RegExp(pattern.source, `${pattern.flags.replace(/g/g, "")}g`);
+    return name.replace(globalPattern, " ");
+  }, normalized).replace(/\s+/g, " ").trim();
+  return { tournamentName, stage: rule.stage };
+}
+
+function matchAllowedInternationalTournament(tournamentName, date = "") {
+  const name = normalizedTournamentName(tournamentName);
+  if (!name) return null;
+  const tournamentNameOnly = parseTournamentAndStage(name).tournamentName;
+  const nameTokens = new Set(tournamentNameOnly.split(" "));
+  const tournament = ALLOWED_INTERNATIONAL_TOURNAMENTS.find(({ aliases, patterns }) => (
+    aliases.some((alias) => nameTokens.has(alias))
+      || patterns.some((pattern) => pattern.test(tournamentNameOnly))
+  ));
+  if (!tournament) return null;
+
+  const isQualifier = INTERNATIONAL_QUALIFIER_PATTERN.test(name)
+    || (["EWC", "WSCI"].includes(tournament.league) && INTERNATIONAL_REGIONAL_EVENT_PATTERN.test(name))
+    || (INTERNATIONAL_PLAY_IN_PATTERN.test(name) && INTERNATIONAL_REGIONAL_EVENT_PATTERN.test(name));
+  if (!INCLUDE_INTERNATIONAL_QUALIFIERS && isQualifier) {
+    return { ...tournament, allowed: false };
+  }
+
+  const namedYear = name.match(/\b(?:19|20)\d{2}\b/);
+  const dateYear = String(date || "").match(/\b(?:19|20)\d{2}\b/);
+  const year = Number(namedYear?.[0] || dateYear?.[0]) || null;
+  if ((tournament.minYear && (!year || year < tournament.minYear))
+    || (tournament.maxYear && (!year || year > tournament.maxYear))) {
+    return { ...tournament, allowed: false };
+  }
+  return { ...tournament, allowed: true };
+}
+
+function internationalTournamentDetails(record) {
+  if (!record || typeof record !== "object") return null;
+  const tournamentNames = [
+    record.tournamentName,
+    record.seriesName,
+    record.eventName,
+    record.matchName,
+    record.tournament,
+    record.sourceLeague,
+    record.league,
+  ]
+    .filter((value) => typeof value === "string" && value.trim());
+  let tournament = null;
+  let matchedName = "";
+  for (const value of tournamentNames) {
+    const candidate = matchAllowedInternationalTournament(value, record.date);
+    if (candidate) {
+      tournament = candidate;
+      matchedName = value;
+      break;
+    }
+  }
+  if (!tournament || !tournament.allowed) return null;
+
+  const explicitStage = [
+    record.stage,
+    record.stageName,
+    record.tournamentStage,
+    record.seriesStage,
+    record.round,
+    record.roundName,
+  ]
+    .find((value) => typeof value === "string" && value.trim());
+  const parsed = parseTournamentAndStage([matchedName, explicitStage].filter(Boolean).join(" "));
+  const stage = explicitStage
+    ? parseTournamentAndStage(explicitStage).stage || parsed.stage
+    : parsed.stage;
+  return {
+    displayName: tournament.displayName,
+    stage,
+    order: tournament.order,
+    stageOrder: INTERNATIONAL_STAGE_RULES.find((rule) => rule.stage === stage)?.order ?? -1,
+    allowed: tournament.allowed,
+  };
+}
+
+function compareInternationalTournamentRecords(left, right) {
+  const leftDetails = internationalTournamentDetails(left);
+  const rightDetails = internationalTournamentDetails(right);
+  if (!leftDetails || !rightDetails) return 0;
+  return leftDetails.order - rightDetails.order
+    || leftDetails.stageOrder - rightDetails.stageOrder
+    || String(right.date || "").localeCompare(String(left.date || ""));
+}
+
+function analysisLeagueCategory(league, date = "") {
   const value = String(league || "").trim();
   if (value === "LCK" || value === "LCK CL" || value === "LPL"
     || value === "INTERNATIONAL"
     || value === LCK_SCRIM_LEAGUE || value === KRX_CL_SCRIM_LEAGUE) return value;
-  if (INTERNATIONAL_LEAGUES.has(value)) return "INTERNATIONAL";
+  const tournament = matchAllowedInternationalTournament(value, date);
+  if (tournament) return tournament.allowed ? "INTERNATIONAL" : "";
   if (value === "KeSPA Cup") return "LCK";
   return "";
 }
@@ -4157,7 +4336,7 @@ function makeKrxScrimChampionRows(includeMatchupMetadata = false) {
 function getChampionRateSourceRows(includeMatchupMetadata = false) {
   const playerRows = Array.isArray(window.LCKC2026_PLAYER_DATA) ? window.LCKC2026_PLAYER_DATA : [];
   const officialRows = playerRows.flatMap((row) => {
-    const league = analysisLeagueCategory(row.league);
+    const league = analysisLeagueCategory(row.league, row.date);
     return league ? [{ ...row, sourceLeague: row.league, league }] : [];
   });
   return [
@@ -5029,6 +5208,7 @@ function renderChampionRateMultiMatchupResults(rows) {
         matches.push({
           date: aRows[0]?.date || sides[aSide][0]?.date || "",
           league: aRows[0]?.league || sides[aSide][0]?.league || "—",
+          tournamentDetails: internationalTournamentDetails(aRows[0] || sides[aSide][0]),
           aSide,
           bSide,
           aTeam,
@@ -5090,11 +5270,20 @@ function renderChampionRateMultiMatchupResults(rows) {
     : "-";
   matches.forEach((match) => {
     const row = document.createElement("tr");
-    [match.date || "날짜 없음", match.league].forEach((value) => {
-      const cell = document.createElement("td");
-      cell.textContent = value;
-      row.appendChild(cell);
-    });
+    const dateCell = document.createElement("td");
+    dateCell.textContent = match.date || "날짜 없음";
+    row.appendChild(dateCell);
+    const tournamentCell = document.createElement("td");
+    const tournamentName = document.createElement("span");
+    tournamentName.textContent = match.tournamentDetails?.displayName || analysisLeagueLabel(match.league);
+    tournamentCell.appendChild(tournamentName);
+    if (match.tournamentDetails?.stage) {
+      const stageBadge = document.createElement("span");
+      stageBadge.className = "international-stage-badge";
+      stageBadge.textContent = match.tournamentDetails.stage;
+      tournamentCell.append(" ", stageBadge);
+    }
+    row.appendChild(tournamentCell);
     const appendTeam = (name, side) => {
       const cell = document.createElement("td");
       const team = document.createElement("span");
@@ -5138,7 +5327,10 @@ function renderChampionRates() {
   leagueFilters.replaceChildren();
   [
     { value: "ALL", label: "전체" },
-    ...availableLeagues.map((league) => ({ value: league, label: league })),
+    ...availableLeagues.map((league) => ({
+      value: league,
+      label: analysisLeagueLabel(league),
+    })),
   ].forEach(({ value, label }) => {
     const button = document.createElement("button");
     const active = value === "ALL"
