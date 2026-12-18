@@ -87,6 +87,8 @@ const SHARED_RECORDS_CACHE_TTL = 60_000;
 const SHARED_RECORDS_QUOTA_ERROR_CODE = "SHEETS_QUOTA_EXCEEDED";
 const SHARED_RECORDS_QUOTA_ERROR_MESSAGE = "요청이 일시적으로 몰려 데이터를 불러오지 못했습니다. 약 1분 후 다시 시도해 주세요.";
 let selectedSlotIndex = null;
+let noBanEnterTimerId = null;
+let noBanEnterStep = null;
 let draftHistoryFilter = "ALL";
 let draftHistoryVisibleCount = 60;
 let draftHistoryGameOneOnly = false;
@@ -760,6 +762,18 @@ function currentStep() {
   return state.actions.findIndex((entry) => !entry);
 }
 
+function draftSelectionStep() {
+  return selectedSlotIndex !== null && !state.actions[selectedSlotIndex]
+    ? selectedSlotIndex
+    : currentStep();
+}
+
+function clearNoBanEnterSequence() {
+  if (noBanEnterTimerId !== null) window.clearTimeout(noBanEnterTimerId);
+  noBanEnterTimerId = null;
+  noBanEnterStep = null;
+}
+
 function actionAt(index) {
   return draftOrder()[index];
 }
@@ -1222,9 +1236,7 @@ function makeNoBanCard(textMode = false) {
   noBan.className = `no-ban-card${textMode ? " text-no-ban-card" : ""}`;
   noBan.textContent = "노밴";
   noBan.title = "현재 밴 슬롯을 비워 둡니다.";
-  const step = selectedSlotIndex !== null && !state.actions[selectedSlotIndex]
-    ? selectedSlotIndex
-    : currentStep();
+  const step = draftSelectionStep();
   noBan.disabled = actionAt(step)?.kind !== "BAN";
   noBan.addEventListener("click", chooseNoBan);
   return noBan;
@@ -1493,6 +1505,11 @@ function makeSlot(index, kind) {
 }
 
 function renderBoard() {
+  const selectionStep = draftSelectionStep();
+  if (noBanEnterStep !== null
+    && (selectionStep !== noBanEnterStep || actionAt(selectionStep)?.kind !== "BAN")) {
+    clearNoBanEnterSequence();
+  }
   const slots = {
     BLUE_BAN: $("blue-ban-list"),
     RED_BAN: $("red-ban-list"),
@@ -1540,7 +1557,8 @@ function renderBoard() {
 }
 
 function chooseChampion(championId) {
-  const step = selectedSlotIndex !== null && !state.actions[selectedSlotIndex] ? selectedSlotIndex : currentStep();
+  clearNoBanEnterSequence();
+  const step = draftSelectionStep();
   if (step === -1) {
     showToast("이 세트 밴픽이 모두 완료됐습니다. 다음 세트를 시작해 주세요.", "error");
     return;
@@ -1571,7 +1589,8 @@ function chooseChampion(championId) {
 }
 
 function chooseNoBan() {
-  const step = selectedSlotIndex !== null && !state.actions[selectedSlotIndex] ? selectedSlotIndex : currentStep();
+  clearNoBanEnterSequence();
+  const step = draftSelectionStep();
   const action = draftOrder()[step];
   if (!action || action.kind !== "BAN") return;
   state.actions[step] = { id: null, kind: "BAN", team: action.team, lane: null, noBan: true };
@@ -6116,16 +6135,37 @@ function initForm() {
     });
   });
   $("champion-search").addEventListener("input", (event) => {
+    clearNoBanEnterSequence();
     state.search = event.target.value;
     renderChampions();
   });
   $("champion-search").addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+    if (event.key !== "Enter" || event.isComposing || event.keyCode === 229 || event.repeat) return;
+    const input = $("champion-search");
+    if (input.value.trim() === "") {
+      const step = draftSelectionStep();
+      if (actionAt(step)?.kind !== "BAN") {
+        clearNoBanEnterSequence();
+        return;
+      }
+      event.preventDefault();
+      if (noBanEnterTimerId !== null && noBanEnterStep === step) {
+        clearNoBanEnterSequence();
+        $("champion-grid").querySelector(".no-ban-card:not(:disabled)")?.click();
+        return;
+      }
+      clearNoBanEnterSequence();
+      noBanEnterStep = step;
+      noBanEnterTimerId = window.setTimeout(clearNoBanEnterSequence, 700);
+      return;
+    }
+    clearNoBanEnterSequence();
     const matches = $("champion-grid").querySelectorAll(".champion-card:not(:disabled), .champion-text-button:not(.champion-pool-add-button):not(:disabled), .no-ban-card:not(:disabled)");
     if (matches.length !== 1) return;
     event.preventDefault();
     matches[0].click();
   });
+  $("champion-search").addEventListener("blur", clearNoBanEnterSequence);
   document.querySelectorAll("[data-champion-view-mode]").forEach((button) => {
     button.addEventListener("click", () => setChampionListViewMode(button.dataset.championViewMode));
   });
