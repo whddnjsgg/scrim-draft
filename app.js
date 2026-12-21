@@ -96,8 +96,9 @@ let draftHistoryPickFilter = "ALL";
 let lckcArchiveRecords = null;
 let gridArchiveMatches = [];
 let statsLeagues = null;
-let statsPatches = null;
-let statsPatchLeagueKey = "";
+let selectedAnalysisPatches = new Set();
+let isCustomPatchSelection = false;
+let lastKnownLatestPatch = "";
 let statsOtherPatchesOpen = false;
 let statsActiveView = "draft";
 const KRX_CL_SCRIM_LEAGUE = "LCK CL 스크림";
@@ -172,8 +173,6 @@ const LEAGUE_DRAFT_STATE_FIELDS = [
   "gameResults", "actions",
 ];
 let championRateLeagues = null;
-let championRatePatches = null;
-let championRatePatchLeagueKey = "";
 let championRateOtherPatchesOpen = false;
 let championRatePickFilter = "ALL";
 let championRateMatchupPickFilter = "ALL";
@@ -1146,16 +1145,17 @@ function championMatchesSearch(champion, search) {
   });
 }
 
-function championEntriesForLane(laneId, search = state.search) {
+function championEntriesForLane(laneId, search = state.search, sortAlphabetically = true) {
   const selected = laneId === "ALL"
     ? championList.map((champion) => champion.id)
     : poolForLane(laneId);
   const seen = new Set();
-  return selected
+  const entries = [...selected]
     .filter((id) => !seen.has(id) && seen.add(id))
     .map(championById)
-    .filter((champion) => champion && championMatchesSearch(champion, search))
-    .sort((a, b) => a.name.localeCompare(b.name, "ko"));
+    .filter((champion) => champion && championMatchesSearch(champion, search));
+  if (sortAlphabetically) entries.sort((a, b) => a.name.localeCompare(b.name, "ko"));
+  return entries;
 }
 
 function renderChampions() {
@@ -1201,7 +1201,7 @@ function renderChampions() {
 function renderTextChampionCategories(grid, showNoBan) {
   const positionCategories = TEXT_CHAMPION_CATEGORIES.map((category) => ({
     ...category,
-    entries: championEntriesForLane(category.id),
+    entries: championEntriesForLane(category.id, state.search, false),
   }));
   const allEntries = championEntriesForLane("ALL");
   const entriesByCategory = [
@@ -3590,6 +3590,62 @@ function createPatchOption(value, labelText, checked, onChange) {
   return label;
 }
 
+function getAnalysisPatchPool() {
+  return PatchVersionUtils.getPatches([
+    ...state.records,
+    ...makeLckcArchiveRecords(),
+    ...getChampionRateSourceRows(),
+  ]);
+}
+
+function syncAnalysisPatchSelection(patches) {
+  const selection = PatchVersionUtils.syncPatchSelection(
+    patches,
+    selectedAnalysisPatches,
+    isCustomPatchSelection,
+    lastKnownLatestPatch,
+  );
+  selectedAnalysisPatches = selection.selectedPatches;
+  isCustomPatchSelection = selection.isCustomSelection;
+  lastKnownLatestPatch = selection.lastKnownLatestPatch;
+}
+
+function renderPatchFilterViews() {
+  renderStats();
+  renderChampionRates();
+}
+
+function setAnalysisPatchSelection(patches) {
+  selectedAnalysisPatches = new Set(patches);
+  isCustomPatchSelection = true;
+  renderPatchFilterViews();
+}
+
+function toggleAnalysisPatch(patch, checked) {
+  if (checked) selectedAnalysisPatches.add(patch);
+  else selectedAnalysisPatches.delete(patch);
+  isCustomPatchSelection = true;
+  renderPatchFilterViews();
+}
+
+function resetAnalysisPatchSelection() {
+  const patches = getAnalysisPatchPool();
+  syncAnalysisPatchSelection(patches);
+  isCustomPatchSelection = false;
+  selectedAnalysisPatches = new Set(PatchVersionUtils.getLatestPatches(patches));
+  renderPatchFilterViews();
+}
+
+function createLatestPatchesButton() {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "champion-rate-other-patches";
+  button.textContent = "최신 5개";
+  button.setAttribute("aria-label", "최신 5개 패치 선택");
+  button.addEventListener("click", resetAnalysisPatchSelection);
+  return button;
+}
+
 function renderStats() {
   const content = $("stats-content");
   const viewLabels = { draft: "밴픽", pick: "밴픽지표", objectives: "오브젝트지표" };
@@ -3608,20 +3664,13 @@ function renderStats() {
   if (!statsLeagues) statsLeagues = new Set(ANALYSIS_LEAGUE_FILTERS.map(({ value }) => value));
   const selectedLeagues = availableLeagues.filter((league) => statsLeagues.has(league));
   const allLeaguesSelected = selectedLeagues.length === availableLeagues.length;
-  const leagueKey = selectedLeagues.join("|");
   const selectedLeagueSet = new Set(selectedLeagues);
   const leagueRecords = allRecords.filter((record) => selectedLeagueSet.has(recordLeague(record)));
-  const patches = [...new Set(leagueRecords.map((record) => record.patchVersion).filter(Boolean))]
-    .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+  const patches = getAnalysisPatchPool();
+  syncAnalysisPatchSelection(patches);
   const recentPatches = patches.slice(0, 5);
   const otherPatches = patches.slice(5);
-  if (!statsPatches || statsPatchLeagueKey !== leagueKey) {
-    statsPatches = new Set(recentPatches);
-    statsPatchLeagueKey = leagueKey;
-  } else {
-    statsPatches = new Set(patches.filter((patch) => statsPatches.has(patch)));
-  }
-  const allPatchesSelected = patches.every((patch) => statsPatches.has(patch));
+  const allPatchesSelected = patches.every((patch) => selectedAnalysisPatches.has(patch));
   const recentPatchList = $("stats-patch-list");
   const otherPatchList = $("stats-other-patch-list");
   const otherPatchesButton = $("stats-other-patches");
@@ -3641,14 +3690,11 @@ function renderStats() {
     leagueFilters.appendChild(button);
   });
   recentPatchList.replaceChildren(createPatchOption("ALL", "전체", allPatchesSelected, (checked) => {
-    statsPatches = new Set(checked ? patches : []);
-    renderStats();
+    setAnalysisPatchSelection(checked ? patches : []);
   }));
   recentPatches.forEach((patch) => {
-    recentPatchList.appendChild(createPatchOption(patch, patch, statsPatches.has(patch), (checked) => {
-      if (checked) statsPatches.add(patch);
-      else statsPatches.delete(patch);
-      renderStats();
+    recentPatchList.appendChild(createPatchOption(patch, patch, selectedAnalysisPatches.has(patch), (checked) => {
+      toggleAnalysisPatch(patch, checked);
     }));
   });
   if (recentPatches.length) {
@@ -3659,10 +3705,9 @@ function renderStats() {
   } else {
     recentPatchList.appendChild(otherPatchesButton);
   }
-  otherPatchList.replaceChildren(...otherPatches.map((patch) => createPatchOption(patch, patch, statsPatches.has(patch), (checked) => {
-    if (checked) statsPatches.add(patch);
-    else statsPatches.delete(patch);
-    renderStats();
+  recentPatchList.appendChild(createLatestPatchesButton());
+  otherPatchList.replaceChildren(...otherPatches.map((patch) => createPatchOption(patch, patch, selectedAnalysisPatches.has(patch), (checked) => {
+    toggleAnalysisPatch(patch, checked);
   })));
   otherPatchesButton.hidden = otherPatches.length === 0;
   otherPatchesButton.textContent = statsOtherPatchesOpen ? "그 외 패치 접기" : `그 외 패치 (${otherPatches.length})`;
@@ -3680,7 +3725,7 @@ function renderStats() {
     const blueTeam = record.blueTeamName || (teamSide(record, record.ourTeam) === "BLUE" ? record.ourTeam : record.opponentTeam);
     const redTeam = record.redTeamName || (blueTeam === record.ourTeam ? record.opponentTeam : record.ourTeam);
     if (selectedTeam !== "ALL" && selectedTeam !== blueTeam && selectedTeam !== redTeam) return false;
-    if (!allPatchesSelected && !statsPatches.has(record.patchVersion)) return false;
+    if (!allPatchesSelected && !selectedAnalysisPatches.has(PatchVersionUtils.normalizePatchVersion(record.patchVersion))) return false;
     if ($("stats-game-filter").value === "1" && !isMatchOpeningGame(record.gameNumber)) return false;
     if ($("stats-type-filter").value !== "ALL" && ($("stats-type-filter").value !== (record.matchType || "스크림"))) return false;
     return true;
@@ -5343,30 +5388,19 @@ function renderChampionRates() {
     button.textContent = label;
     leagueFilters.appendChild(button);
   });
-  const selectedLeagues = availableLeagues.filter((league) => championRateLeagues.has(league));
-  const leagueKey = selectedLeagues.join("|");
-  const patches = [...new Set(sourceRows.filter((row) => championRateLeagues.has(row.league)).map((row) => row.patch).filter(Boolean))]
-    .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
-  if (!championRatePatches || championRatePatchLeagueKey !== leagueKey) {
-    championRatePatches = new Set(patches.slice(0, 5));
-    championRatePatchLeagueKey = leagueKey;
-  } else {
-    championRatePatches = new Set(patches.filter((patch) => championRatePatches.has(patch)));
-  }
+  const patches = getAnalysisPatchPool();
+  syncAnalysisPatchSelection(patches);
   const recentPatchList = $("champion-rate-patch-list");
   const otherPatchList = $("champion-rate-other-patch-list");
   const otherPatchesButton = $("champion-rate-other-patches");
   const recentPatches = patches.slice(0, 5);
   const otherPatches = patches.slice(5);
-  recentPatchList.replaceChildren(createPatchOption("ALL", "전체", patches.every((patch) => championRatePatches.has(patch)), (checked) => {
-    championRatePatches = new Set(checked ? patches : []);
-    renderChampionRates();
+  recentPatchList.replaceChildren(createPatchOption("ALL", "전체", patches.every((patch) => selectedAnalysisPatches.has(patch)), (checked) => {
+    setAnalysisPatchSelection(checked ? patches : []);
   }));
   recentPatches.forEach((patch) => {
-    recentPatchList.appendChild(createPatchOption(patch, patch, championRatePatches.has(patch), (checked) => {
-      if (checked) championRatePatches.add(patch);
-      else championRatePatches.delete(patch);
-      renderChampionRates();
+    recentPatchList.appendChild(createPatchOption(patch, patch, selectedAnalysisPatches.has(patch), (checked) => {
+      toggleAnalysisPatch(patch, checked);
     }));
   });
   if (recentPatches.length) {
@@ -5377,19 +5411,18 @@ function renderChampionRates() {
   } else {
     recentPatchList.appendChild(otherPatchesButton);
   }
-  otherPatchList.replaceChildren(...otherPatches.map((patch) => createPatchOption(patch, patch, championRatePatches.has(patch), (checked) => {
-    if (checked) championRatePatches.add(patch);
-    else championRatePatches.delete(patch);
-    renderChampionRates();
+  recentPatchList.appendChild(createLatestPatchesButton());
+  otherPatchList.replaceChildren(...otherPatches.map((patch) => createPatchOption(patch, patch, selectedAnalysisPatches.has(patch), (checked) => {
+    toggleAnalysisPatch(patch, checked);
   })));
   otherPatchesButton.hidden = otherPatches.length === 0;
   otherPatchesButton.textContent = championRateOtherPatchesOpen ? "그 외 패치 접기" : `그 외 패치 (${otherPatches.length})`;
   otherPatchesButton.setAttribute("aria-expanded", String(championRateOtherPatchesOpen));
   otherPatchList.hidden = !championRateOtherPatchesOpen;
 
-  const allPatchesSelected = patches.every((patch) => championRatePatches.has(patch));
+  const allPatchesSelected = patches.every((patch) => selectedAnalysisPatches.has(patch));
   const filtered = sourceRows.filter((row) => championRateLeagues.has(row.league)
-    && (allPatchesSelected || championRatePatches.has(row.patch))
+    && (allPatchesSelected || selectedAnalysisPatches.has(PatchVersionUtils.normalizePatchVersion(row.patch)))
     && ($("champion-rate-game-filter").value !== "1" || isMatchOpeningGame(row.game ?? row.gameNumber)));
   const selectedChampion = updateChampionRatePositionButtons(filtered);
   renderChampionRateAnalysis(filtered, selectedChampion);
