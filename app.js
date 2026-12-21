@@ -843,6 +843,7 @@ function makeChampionCard(champion) {
   const canSelect = !excluded || previous;
   card.type = "button";
   card.className = `champion-card${excluded ? " disabled" : ""}`;
+  card.dataset.championId = champion.id;
   card.draggable = !excluded && currentStep() >= 0;
   card.disabled = !canSelect || currentStep() === -1;
   card.title = excluded ? (previous ? "피어리스 제한 챔피언입니다. 클릭하여 선택할 수 있습니다." : "이번 세트에서 이미 밴/픽한 챔피언입니다.") : `${champion.name} 선택`;
@@ -1126,6 +1127,20 @@ function championSearchValues(champion) {
   }));
 }
 
+function resolveChampionByNameOrAlias(value) {
+  const query = normalizeText(value);
+  if (!query) return null;
+  const officialMatch = championList.find((champion) => (
+    normalizeText(champion.name) === query || normalizeText(champion.id) === query
+  ));
+  if (officialMatch) return officialMatch;
+  const aliasMatches = championList.filter((champion) => (
+    (CHAMPION_ALIASES_BY_NAME.get(normalizeText(champion.name)) || [])
+      .some((alias) => normalizeText(alias) === query)
+  ));
+  return aliasMatches.length === 1 ? aliasMatches[0] : null;
+}
+
 function championMatchesExactSearch(champion, search) {
   const terms = championSearchTerms(search).map(normalizeText);
   if (!terms.length) return false;
@@ -1133,7 +1148,7 @@ function championMatchesExactSearch(champion, search) {
   return terms.some((term) => values.includes(term));
 }
 
-function championMatchesSearch(champion, search) {
+function matchesChampionQuery(champion, search) {
   const terms = championSearchTerms(search);
   if (!terms.length) return true;
   const values = championSearchValues(champion);
@@ -1153,7 +1168,7 @@ function championEntriesForLane(laneId, search = state.search, sortAlphabeticall
   const entries = [...selected]
     .filter((id) => !seen.has(id) && seen.add(id))
     .map(championById)
-    .filter((champion) => champion && championMatchesSearch(champion, search));
+    .filter((champion) => champion && matchesChampionQuery(champion, search));
   if (sortAlphabetically) entries.sort((a, b) => a.name.localeCompare(b.name, "ko"));
   return entries;
 }
@@ -1161,7 +1176,7 @@ function championEntriesForLane(laneId, search = state.search, sortAlphabeticall
 function renderChampions() {
   const grid = $("champion-grid");
   const textMode = championListViewMode === "TEXT";
-  const showNoBan = championMatchesSearch({ id: "", name: "노밴" }, state.search);
+  const showNoBan = matchesChampionQuery({ id: "", name: "노밴" }, state.search);
   $("lane-tabs").hidden = textMode;
   grid.classList.toggle("text-champion-grid", textMode);
   if (!championList.length) {
@@ -1271,6 +1286,7 @@ function makeTextChampionButton(champion) {
       : previousGameExcluded ? "피어리스 제한" : "";
   button.type = "button";
   button.className = `champion-text-button${unavailable ? " selected" : ""}`;
+  button.dataset.championId = champion.id;
   button.textContent = [...champion.name].slice(0, 4).join("");
   button.title = unavailable
     ? `${champion.name} · ${selectedLabel}`
@@ -1327,7 +1343,7 @@ function renderChampionPoolPicker() {
   const inPool = new Set(poolForLane(laneId));
   const search = $("champion-pool-picker-search").value;
   const entries = championList
-    .filter((champion) => !inPool.has(champion.id) && championMatchesSearch(champion, search))
+    .filter((champion) => !inPool.has(champion.id) && matchesChampionQuery(champion, search))
     .sort((a, b) => a.name.localeCompare(b.name, "ko"));
   grid.replaceChildren();
   if (!entries.length) {
@@ -2549,20 +2565,15 @@ function closeRosterEditor() {
 }
 
 function applyChampionPools() {
-  const nameToId = new Map();
-  championList.forEach((champion) => {
-    nameToId.set(champion.name.trim().toLocaleLowerCase("ko"), champion.id);
-    nameToId.set(champion.id.trim().toLocaleLowerCase("ko"), champion.id);
-  });
   const pools = {};
   const unknownNames = [];
   POOL_LANE_IDS.forEach((laneId) => {
     const value = $(`pool-${laneId.toLowerCase()}`).value;
     const names = value.split(/[,，\n\r]+/).map((name) => name.trim()).filter(Boolean);
     pools[laneId] = [...new Set(names.map((name) => {
-      const championId = nameToId.get(name.toLocaleLowerCase("ko"));
-      if (!championId) unknownNames.push(name);
-      return championId;
+      const champion = resolveChampionByNameOrAlias(name);
+      if (!champion) unknownNames.push(name);
+      return champion?.id;
     }).filter(Boolean))];
   });
   if (unknownNames.length) {
@@ -4897,7 +4908,7 @@ function updateChampionRatePositionButtons(rows) {
     ? championIds.find((id) => championMatchesExactSearch(championById(id) || { id, name: id }, search))
     : "";
   const matchingChampions = championSearchTerms(search).length
-    ? championIds.filter((id) => championMatchesSearch(championById(id) || { id, name: id }, search))
+    ? championIds.filter((id) => matchesChampionQuery(championById(id) || { id, name: id }, search))
     : [];
   const selectedChampion = exactChampion || (matchingChampions.length === 1 ? matchingChampions[0] : "");
   if (selectedChampion !== championRateSelectedChampionId) {
@@ -5194,7 +5205,7 @@ function renderChampionRateMultiSuggestions(input) {
       .map(([, champion]) => champion))
     .filter(Boolean);
   const matches = championList
-    .filter((champion) => championMatchesSearch(champion, input.value))
+    .filter((champion) => matchesChampionQuery(champion, input.value))
     .filter((champion) => !selectedElsewhere.some((selected) => championRateSameChampion(selected, champion.id)))
     .sort((a, b) => a.name.localeCompare(b.name, "ko"))
     .slice(0, 30);
@@ -5552,7 +5563,7 @@ function renderChampionRates() {
         if (!roleGames) return false;
         if (!hasSearch) return true;
         const champion = championById(stats.champion) || { id: stats.champion, name: stats.champion };
-        return championMatchesSearch(champion, search);
+        return matchesChampionQuery(champion, search);
       })
       .sort((a, b) => {
         const aGames = championRatePickFilter === "ALL" ? a.games : championRatePickFilter === "FIRST" ? a.firstPickGames : a.secondPickGames;
@@ -6636,9 +6647,14 @@ function initForm() {
     }
     clearNoBanEnterSequence();
     const matches = $("champion-grid").querySelectorAll(".champion-card:not(:disabled), .champion-text-button:not(.champion-pool-add-button):not(:disabled), .no-ban-card:not(:disabled)");
-    if (matches.length !== 1) return;
+    const uniqueMatches = new Map();
+    Array.from(matches).forEach((match, index) => {
+      const key = match.dataset.championId || (match.classList.contains("no-ban-card") ? "NO_BAN" : `match-${index}`);
+      if (!uniqueMatches.has(key)) uniqueMatches.set(key, match);
+    });
+    if (uniqueMatches.size !== 1) return;
     event.preventDefault();
-    matches[0].click();
+    uniqueMatches.values().next().value.click();
   });
   $("champion-search").addEventListener("blur", clearNoBanEnterSequence);
   document.querySelectorAll("[data-champion-view-mode]").forEach((button) => {
