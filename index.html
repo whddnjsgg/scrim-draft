@@ -124,6 +124,10 @@
               </div>
             </div>
           </section>
+          <label class="match-notes panel" for="scrim-notes">
+            <span>기록 / 메모</span>
+            <textarea id="scrim-notes" rows="2" maxlength="2000" placeholder="스크림 피드백이나 메모를 입력하세요."></textarea>
+          </label>
 
           <details class="panel player-roster-assignment" id="player-roster-assignment">
             <summary>스크림 선수 로스터 <span>관리자 등록 명단이 기본값이며 직접 입력도 가능합니다.</span></summary>
@@ -228,7 +232,7 @@
                 </div>
               </div>
               <div class="history-table-wrap" id="history-table-wrap">
-                <table class="history-table"><thead><tr><th>날짜</th><th>패치</th><th>상대팀</th><th>결과</th><th>세트별 스크림 결과</th><th>기록</th></tr></thead><tbody id="history-rows"></tbody></table>
+                <table class="history-table"><thead><tr><th>날짜</th><th>패치</th><th>상대팀</th><th>결과</th><th>세트별 스크림 결과</th><th>불러오기</th><th>기록</th></tr></thead><tbody id="history-rows"></tbody></table>
               </div>
               <div class="empty-state" id="history-empty"><span class="empty-state-icon">⌁</span><strong>아직 저장된 스크림이 없습니다.</strong><span>밴픽 보드에서 첫 세트를 플레이하고 기록을 저장해 보세요.</span><button class="button button-outline" data-go-draft>밴픽 시작하기</button></div>
             </section>

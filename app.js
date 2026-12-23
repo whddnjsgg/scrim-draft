@@ -48,9 +48,11 @@ const DEFAULT_STATE = {
   matchType: "스크림",
   league: "",
   leagueMode: "LCK",
+  notes: "",
   result: "미정",
   gameNumber: 1,
   seriesId: "",
+  editingScrimIds: {},
   activeLane: "ALL",
   search: "",
   records: [],
@@ -167,8 +169,8 @@ const POSITION_MARK_URLS = {
   SUPPORT: "./assets/position-support.png",
 };
 const LEAGUE_DRAFT_STATE_FIELDS = [
-  "date", "patchVersion", "ourTeam", "opponentTeam", "matchOpponentTeams", "blueTeam",
-  "firstPick", "matchType", "league", "result", "gameNumber", "seriesId", "seriesUsed",
+  "date", "patchVersion", "ourTeam", "opponentTeam", "matchOpponentTeams", "blueTeam", "notes",
+  "firstPick", "matchType", "league", "result", "gameNumber", "seriesId", "editingScrimIds", "seriesUsed",
   "gameDrafts", "gameDraftHistory", "gamePatches", "gameMetadata", "actionHistory",
   "gameResults", "actions",
 ];
@@ -253,6 +255,10 @@ function restoreLeagueDraft(leagueMode) {
   const snapshot = state.leagueDrafts?.[leagueMode];
   if (snapshot && typeof snapshot === "object") {
     Object.assign(state, JSON.parse(JSON.stringify(snapshot)));
+    state.notes = typeof state.notes === "string" ? state.notes : "";
+    state.editingScrimIds = state.editingScrimIds && typeof state.editingScrimIds === "object" && !Array.isArray(state.editingScrimIds)
+      ? state.editingScrimIds
+      : {};
     const remainingDrafts = { ...state.leagueDrafts };
     delete remainingDrafts[leagueMode];
     state.leagueDrafts = remainingDrafts;
@@ -265,12 +271,14 @@ function restoreLeagueDraft(leagueMode) {
     opponentTeam: "",
     matchOpponentTeams: {},
     blueTeam: "미정",
+    notes: "",
     firstPick: "미정",
     matchType: "스크림",
     league: scrimLeagueForTier(leagueMode),
     result: "미정",
     gameNumber: 1,
     seriesId: "",
+    editingScrimIds: {},
     seriesUsed: {},
     gameDrafts: {},
     gameDraftHistory: {},
@@ -611,6 +619,10 @@ function loadState() {
       matchOpponentTeams,
       gameNumber,
       leagueMode: saved.leagueMode === "LCK" ? "LCK" : "LCK CL",
+      notes: typeof saved.notes === "string" ? saved.notes : "",
+      editingScrimIds: saved.editingScrimIds && typeof saved.editingScrimIds === "object" && !Array.isArray(saved.editingScrimIds)
+        ? Object.fromEntries(Object.entries(saved.editingScrimIds).filter(([game, id]) => /^\d+$/.test(game) && typeof id === "string"))
+        : {},
       gamePatches,
       patchVersion: gamePatches[String(gameNumber)],
       firstPick: saved.firstPick === "선픽" || saved.firstPick === "후픽" ? saved.firstPick : "미정",
@@ -1881,6 +1893,7 @@ function syncMetadataFromForm(attemptAutoSave = true) {
   state.blueTeam = $("blue-team").value;
   state.firstPick = $("first-pick").value;
   state.result = $("match-result").value;
+  state.notes = $("scrim-notes").value;
   const order = draftOrder();
   state.actions = state.actions.map((entry, index) => entry ? {
     ...entry,
@@ -2011,6 +2024,7 @@ function setLeagueMode(leagueMode) {
   $("patch-version").value = state.patchVersion;
   $("our-team").value = state.ourTeam;
   $("opponent-team").value = state.opponentTeam;
+  $("scrim-notes").value = state.notes || "";
   $("blue-team").value = state.blueTeam;
   $("first-pick").value = state.firstPick;
   $("match-result").value = state.result;
@@ -2143,6 +2157,8 @@ function startNewSeries({
   state.actionHistory = [];
   state.seriesUsed = {};
   state.gameResults = {};
+  state.editingScrimIds = {};
+  state.notes = "";
   state.actions = Array(20).fill(null);
   state.patchVersion = "";
   state.opponentTeam = "";
@@ -2158,6 +2174,7 @@ function startNewSeries({
   $("blue-team").value = state.blueTeam;
   $("first-pick").value = state.firstPick;
   $("match-result").value = "미정";
+  $("scrim-notes").value = "";
   $("patch-version").value = "";
   $("match-date").value = state.date;
   $("opponent-team").value = state.opponentTeam;
@@ -2206,18 +2223,21 @@ function buildRecord(gameNumber, actions, metadata) {
   const existingRecords = state.records.filter((record) => record.seriesId === seriesId
     && Number(record.gameNumber || 1) === gameNumber
     && recordMatchesLeagueMode(record, state.leagueMode));
-  const existing = existingRecords.find((record) => record.sheetsUpdatedRange) || existingRecords[0];
+  const editedRecord = state.editingScrimIds?.[gameKey]
+    ? state.records.find((record) => record.id === state.editingScrimIds[gameKey])
+    : null;
+  const existing = editedRecord || existingRecords.find((record) => record.sheetsUpdatedRange) || existingRecords[0];
   const blueIsOurs = gameMetadata.blueTeam !== "OPPONENT";
   const opponentTeam = opponentTeamForGame(gameNumber) || "상대 팀";
   const blueTeamName = blueIsOurs ? state.ourTeam || "우리 팀" : opponentTeam;
   const redTeamName = blueIsOurs ? opponentTeam : state.ourTeam || "우리 팀";
   return {
-    id: existing?.id || (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`),
+    id: state.editingScrimIds?.[gameKey] || existing?.id || (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`),
     savedAt: new Date().toISOString(),
     date: state.date,
     patchVersion: state.gamePatches[gameKey] || (gameNumber === state.gameNumber ? state.patchVersion : ""),
     gameNumber,
-    seriesId,
+    seriesId: existing && !existing.seriesId ? "" : seriesId,
     ourTeam: state.ourTeam || "우리 팀",
     opponentTeam,
     blueTeam: gameMetadata.blueTeam,
@@ -2230,6 +2250,7 @@ function buildRecord(gameNumber, actions, metadata) {
     league: scrimLeagueForTier(state.leagueMode),
     leagueTier: state.leagueMode,
     result: gameMetadata.result,
+    notes: state.notes || "",
     actions: actions.map((entry) => {
       if (!entry) return null;
       const copy = { ...entry };
@@ -2248,15 +2269,21 @@ function buildRecord(gameNumber, actions, metadata) {
 
 function upsertDraftRecord(gameNumber, actions, metadata) {
   const record = buildRecord(gameNumber, actions, metadata);
+  const editedRecord = state.editingScrimIds?.[String(gameNumber)]
+    ? state.records.find((saved) => saved.id === state.editingScrimIds[String(gameNumber)])
+    : null;
   const existingRecords = state.records.filter((saved) => saved.seriesId === record.seriesId
     && Number(saved.gameNumber || 1) === gameNumber
     && recordMatchesLeagueMode(saved, record.leagueTier));
-  if (existingRecords.length) {
-    const existing = existingRecords.find((saved) => saved.sheetsUpdatedRange) || existingRecords[0];
+  const existing = editedRecord || existingRecords.find((saved) => saved.sheetsUpdatedRange) || existingRecords[0];
+  if (existing) {
     const index = state.records.indexOf(existing);
-    state.records = state.records.filter((saved) => saved.seriesId !== record.seriesId
+    state.records = state.records.filter((saved) => saved.id !== existing.id && (
+      !record.seriesId
+      || saved.seriesId !== record.seriesId
       || Number(saved.gameNumber || 1) !== gameNumber
-      || !recordMatchesLeagueMode(saved, record.leagueTier));
+      || !recordMatchesLeagueMode(saved, record.leagueTier)
+    ));
     state.records.splice(Math.min(index, state.records.length), 0, { ...existing, ...record });
   } else {
     state.records.unshift(record);
@@ -2282,8 +2309,10 @@ function maybeAutoSaveCurrentGame(showSavedNotice = false) {
   if (issues.length) return false;
 
   const seriesId = ensureSeriesId();
-  const hadRecord = state.records.some((record) => record.seriesId === seriesId
-    && Number(record.gameNumber || 1) === state.gameNumber);
+  const editingId = state.editingScrimIds?.[String(state.gameNumber)];
+  const hadRecord = Boolean(editingId && state.records.some((record) => record.id === editingId))
+    || state.records.some((record) => record.seriesId === seriesId
+      && Number(record.gameNumber || 1) === state.gameNumber);
   const previousRecords = [...state.records];
   const record = upsertDraftRecord(state.gameNumber, state.actions, metadata);
   const persisted = persistState();
@@ -2389,6 +2418,9 @@ function normalizeLocalRecord(record) {
     redTeamName: displayTeamName(record.redTeamName, tier),
     leagueTier: tier,
     league: isScrim ? scrimLeagueForTier(tier) : record.league || scrimLeagueForTier(tier),
+    notes: typeof record.notes === "string"
+      ? record.notes
+      : typeof record.memo === "string" ? record.memo : typeof record.note === "string" ? record.note : "",
     actions: Array.isArray(record.actions) ? record.actions : Array(20).fill(null),
   };
 }
@@ -2706,6 +2738,91 @@ function redirectToGoogleLogin() {
   location.assign("/api/auth/login");
 }
 
+function loadHistoryMatch(match) {
+  const records = [...match.records].sort((a, b) => Number(a.gameNumber || 1) - Number(b.gameNumber || 1));
+  const firstRecord = records[0];
+  if (!firstRecord) return;
+  const leagueMode = leagueModeForRecord(firstRecord);
+  if (leagueMode && leagueMode !== state.leagueMode) setLeagueMode(leagueMode);
+
+  state.gameNumber = Number(firstRecord.gameNumber) || 1;
+  state.seriesId = firstRecord.seriesId || "";
+  ensureSeriesId();
+  state.date = firstRecord.date || "";
+  state.ourTeam = firstRecord.ourTeam || DEFAULT_TEAM_BY_LEAGUE[state.leagueMode];
+  state.opponentTeam = firstRecord.opponentTeam || "";
+  state.matchOpponentTeams = {};
+  state.gameDrafts = {};
+  state.gameDraftHistory = {};
+  state.gamePatches = {};
+  state.gameMetadata = {};
+  state.gameResults = {};
+  state.seriesUsed = {};
+  state.editingScrimIds = {};
+  state.matchType = firstRecord.matchType || "스크림";
+  state.league = firstRecord.league || scrimLeagueForTier(state.leagueMode);
+
+  records.forEach((record) => {
+    const gameNumber = Math.max(1, Number(record.gameNumber) || 1);
+    const gameKey = String(gameNumber);
+    const actions = Array.isArray(record.actions)
+      ? Array.from({ length: 20 }, (_, index) => record.actions[index] ? { ...record.actions[index] } : null)
+      : Array(20).fill(null);
+    const blueTeam = record.blueTeam === "OPPONENT" || record.blueTeam === "상대 팀"
+      || (record.blueTeam !== "OUR" && record.blueTeam !== "우리 팀" && record.blueTeamName === record.opponentTeam)
+      ? "OPPONENT"
+      : record.blueTeam === "미정" ? "미정" : "OUR";
+    state.gameDrafts[gameKey] = actions;
+    state.gameDraftHistory[gameKey] = actions.flatMap((entry, index) => entry ? [index] : []);
+    state.gamePatches[gameKey] = typeof record.patchVersion === "string" ? record.patchVersion : "";
+    linkedPatchGames(gameNumber).forEach((linkedGame) => {
+      const linkedKey = String(linkedGame);
+      if (!Object.prototype.hasOwnProperty.call(state.gamePatches, linkedKey)) {
+        state.gamePatches[linkedKey] = state.gamePatches[gameKey];
+      }
+    });
+    state.gameMetadata[gameKey] = normalizeGameMetadata({
+      blueTeam,
+      firstPick: record.firstPick,
+      result: record.result,
+    });
+    state.gameResults[gameKey] = record.result || "미정";
+    state.seriesUsed[gameKey] = Array.isArray(record.seriesUsed) ? [...record.seriesUsed] : [];
+    state.editingScrimIds[gameKey] = record.id;
+    state.matchOpponentTeams[String(matchStartGame(gameNumber))] = record.opponentTeam || "";
+  });
+
+  state.gameDrafts[String(state.gameNumber)] = state.gameDrafts[String(state.gameNumber)] || Array(20).fill(null);
+  state.actions = state.gameDrafts[String(state.gameNumber)].map((entry) => entry ? { ...entry } : null);
+  const savedActionHistory = state.gameDraftHistory[String(state.gameNumber)];
+  state.actionHistory = Array.isArray(savedActionHistory) ? [...savedActionHistory] : [];
+  const metadata = metadataForGame(state.gameNumber);
+  state.blueTeam = metadata.blueTeam;
+  state.firstPick = metadata.firstPick;
+  state.result = metadata.result;
+  state.patchVersion = state.gamePatches[String(state.gameNumber)] || "";
+  state.notes = match.notes || "";
+
+  $("match-date").value = state.date;
+  $("patch-version").value = state.patchVersion;
+  $("our-team").value = state.ourTeam;
+  $("opponent-team").value = state.opponentTeam;
+  $("blue-team").value = state.blueTeam;
+  $("first-pick").value = state.firstPick;
+  $("match-result").value = state.result;
+  $("scrim-notes").value = state.notes;
+  $("blue-team").querySelector('option[value="OUR"]').textContent = state.ourTeam;
+  $("blue-team").querySelector('option[value="OPPONENT"]').textContent = state.opponentTeam || "상대 팀";
+  updateRequiredFieldIndicators();
+  updateTeamChoices();
+  updateGameLabel();
+  persistState();
+  renderBoard();
+  renderChampions();
+  setView("draft");
+  showToast(`${state.date || "날짜 없음"} ${state.opponentTeam || "상대 팀"} 스크림 기록을 불러왔습니다.`);
+}
+
 function renderHistory() {
   const rows = $("history-rows");
   const records = state.records.filter((record) => recordMatchesLeagueMode(record))
@@ -2755,17 +2872,24 @@ function renderHistory() {
       deleteButton.type = "button";
       deleteButton.className = "history-delete-button";
       deleteButton.textContent = "×";
-      deleteButton.title = `GAME ${record.gameNumber || 1} 기록 삭제`;
-      deleteButton.setAttribute("aria-label", `GAME ${record.gameNumber || 1} 기록 삭제`);
+      deleteButton.title = `${record.gameNumber || 1}세트 기록 삭제`;
+      deleteButton.setAttribute("aria-label", `${record.gameNumber || 1}세트 기록 삭제`);
       deleteButton.addEventListener("click", () => deleteHistoryRecord(record.id));
-      set.append(`GAME ${record.gameNumber || 1} `, makeResultBadge(record.result), deleteButton);
+      set.append(`${record.gameNumber || 1}세트 `, makeResultBadge(record.result), deleteButton);
       setResults.appendChild(set);
     });
     const actions = document.createElement("td");
+    actions.className = "history-actions-cell";
+    const loadButton = document.createElement("button");
+    loadButton.type = "button";
+    loadButton.className = "sync-button";
+    loadButton.textContent = "불러오기";
+    loadButton.addEventListener("click", () => loadHistoryMatch(match));
+    actions.appendChild(loadButton);
     const detailsRow = document.createElement("tr");
     detailsRow.hidden = true;
     const detailsCell = document.createElement("td");
-    detailsCell.colSpan = 6;
+    detailsCell.colSpan = 7;
     detailsCell.appendChild(makeSeriesDetails(match.records));
     detailsRow.appendChild(detailsCell);
     const detailsButton = document.createElement("button");
@@ -2778,7 +2902,10 @@ function renderHistory() {
       detailsButton.setAttribute("aria-expanded", String(!detailsRow.hidden));
     });
     actions.appendChild(detailsButton);
-    row.append(date, patch, opponent, result, setResults, actions);
+    const notes = document.createElement("td");
+    notes.className = "history-notes";
+    notes.textContent = match.notes || "—";
+    row.append(date, patch, opponent, result, setResults, actions, notes);
     rows.append(row, detailsRow);
   });
 }
@@ -3412,6 +3539,7 @@ function groupHistoryRecords(records) {
       date: latestRecord.date || "",
       patchVersion: latestRecord.patchVersion || "",
       opponentTeam: latestRecord.opponentTeam || "상대 팀",
+      notes: latestRecord.notes || "",
       savedAt: latestRecord.savedAt || "",
     };
   }).sort((a, b) => b.date.localeCompare(a.date) || b.savedAt.localeCompare(a.savedAt));
@@ -6504,6 +6632,7 @@ function initForm() {
   $("blue-team").value = state.blueTeam;
   $("first-pick").value = state.firstPick;
   $("match-result").value = state.result;
+  $("scrim-notes").value = state.notes || "";
   updateRequiredFieldIndicators();
   updateTeamChoices();
   updateGameLabel();
@@ -6527,6 +6656,14 @@ function initForm() {
       return;
     }
     maybeAutoSaveCurrentGame(true);
+  });
+  $("scrim-notes").addEventListener("input", () => {
+    state.notes = $("scrim-notes").value;
+    persistState();
+  });
+  $("scrim-notes").addEventListener("change", () => {
+    state.notes = $("scrim-notes").value;
+    if (persistState()) maybeAutoSaveCurrentGame();
   });
   document.querySelectorAll(".nav-link").forEach((button) => button.addEventListener("click", () => setView(button.dataset.view)));
   $("history-shortcut").addEventListener("click", () => setView("history"));

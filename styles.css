@@ -136,6 +136,11 @@ h1 > span { color: var(--accent); }
 .game-stepper button { width: 18px; height: 19px; padding: 0; color: #b4b6ad; background: var(--surface-subtle); border: 1px solid var(--line); border-radius: 4px; cursor: pointer; line-height: 14px; }
 .game-stepper button:hover { color: var(--accent); border-color: var(--line-strong); }
 .game-stepper span { min-width: 47px; font: 700 9px Manrope, sans-serif; white-space: nowrap; }
+.match-notes { display: flex; align-items: flex-start; gap: 12px; margin-top: 6px; padding: 9px 14px; }
+.match-notes > span { min-width: 56px; padding-top: 4px; color: var(--muted); font: 600 8px Manrope, "Noto Sans KR", sans-serif; }
+.match-notes textarea { width: 100%; min-height: 34px; padding: 4px 6px; resize: vertical; color: var(--text); background: transparent; border: 1px solid var(--line); border-radius: 4px; font: 10px/1.5 "Noto Sans KR", sans-serif; }
+.match-notes textarea::placeholder { color: #62655c; }
+.match-notes textarea:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
 
 .draft-room { margin-top: 8px; padding: 11px; }
 .ban-formation { display: grid; grid-template-columns: minmax(0, 1fr) 150px minmax(0, 1fr); align-items: start; gap: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
@@ -342,11 +347,13 @@ kbd { padding: 2px 4px; color: #a1a39b; background: var(--surface-subtle); borde
 .history-undo-button:disabled { opacity: .42; cursor: not-allowed; }
 .history-total { color: var(--muted); font-size: 9px; }
 .history-table-wrap { overflow-x: auto; }
-.history-table { width: 100%; min-width: 600px; border-collapse: collapse; text-align: left; }
+.history-table { width: 100%; min-width: 820px; border-collapse: collapse; text-align: left; }
 .history-table th { padding: 11px 16px; color: var(--muted); background: #161814; font-size: 8px; font-weight: 600; white-space: nowrap; }
 .history-table td { padding: 13px 16px; color: #c7c9c1; border-top: 1px solid #282b25; font-size: 9px; white-space: nowrap; }
 .history-table td.match-cell { color: var(--text); font-weight: 600; }
 .history-table td.set-results { white-space: normal; }
+.history-table td.history-notes { max-width: 220px; white-space: normal; overflow-wrap: anywhere; }
+.history-actions-cell > button + button { margin-left: 5px; }
 .history-panel .section-title, .opponent-history-panel .section-title { min-height: 67px; padding: 12px 14px; }
 .history-panel .section-title h2, .opponent-history-panel .section-title h2 { font-size: 12px; }
 .history-heading-actions { gap: 8px; }
@@ -805,6 +812,7 @@ kbd { padding: 2px 4px; color: #a1a39b; background: var(--surface-subtle); borde
   .heading-actions { align-self: flex-end; margin-top: -5px; }
   h1 { font-size: 24px; }
   .match-bar { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 7px 10px; padding: 8px 10px; }
+  .match-notes { gap: 8px; padding: 8px 10px; }
   .match-field { gap: 3px; }
   .match-field label { font-size: 7px; }
   .match-field input, .match-field select, .derived-team { height: 20px; font-size: 10px; }
@@ -872,6 +880,7 @@ kbd { padding: 2px 4px; color: #a1a39b; background: var(--surface-subtle); borde
   .team-roster-admin-filters { grid-template-columns: minmax(0, 1fr); }
   .team-roster-admin-actions { align-items: flex-start; flex-direction: column; }
   .match-bar { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px 9px; padding: 7px 9px; }
+  .match-notes { padding: 7px 9px; }
   .date-field, .team-field, .compact-field, .result-field, .game-field { grid-column: span 1; }
   .draft-room { padding: 7px; }
   .ban-formation { gap: 4px; padding-bottom: 7px; }
