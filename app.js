@@ -1,4 +1,5 @@
 const STORAGE_KEY = "scrimlab-draft-v1";
+const AUTH_USER_STORAGE_KEY = "scrimlab-auth-user-v1";
 const LANES = [
   { id: "TOP", label: "탑", mark: "T" },
   { id: "JUNGLE", label: "정글", mark: "J" },
@@ -2690,9 +2691,13 @@ function updateSettingsAuthStatus() {
 
 async function loadAuthSession() {
   if (!["http:", "https:"].includes(location.protocol)) return;
+  authenticatedUser = readCachedAuthUser();
+  updateSettingsAuthStatus();
   try {
     const response = await fetch("/api/auth/me", { credentials: "same-origin", headers: { Accept: "application/json" } });
     if (response.status === 404) {
+      authenticatedUser = null;
+      clearCachedAuthUser();
       updateSettingsAuthStatus();
       return;
     }
@@ -2703,11 +2708,52 @@ async function loadAuthSession() {
       throw new Error("사용자의 기본 리그 모드 정보가 올바르지 않습니다.");
     }
     authenticatedUser = user;
+    if (user) saveCachedAuthUser(user);
+    else clearCachedAuthUser();
   } catch (error) {
     console.error("Could not verify Google session.", error);
     showToast("Google 로그인 상태를 확인할 수 없습니다. 잠시 후 새로고침해 주세요.", "error", 5000);
   }
   updateSettingsAuthStatus();
+}
+
+function readCachedAuthUser() {
+  try {
+    const cached = JSON.parse(localStorage.getItem(AUTH_USER_STORAGE_KEY) || "null");
+    if (!cached || typeof cached.email !== "string" || typeof cached.isAdmin !== "boolean") return null;
+    return {
+      email: cached.email,
+      name: typeof cached.name === "string" ? cached.name : cached.email,
+      avatar: typeof cached.avatar === "string" ? cached.avatar : "",
+      isAdmin: cached.isAdmin,
+      defaultLeagueMode: cached.defaultLeagueMode === "LCK CL" ? "LCK CL" : "LCK",
+    };
+  } catch (error) {
+    console.error("Could not read the cached account profile.", error);
+    return null;
+  }
+}
+
+function saveCachedAuthUser(user) {
+  try {
+    localStorage.setItem(AUTH_USER_STORAGE_KEY, JSON.stringify({
+      email: user.email,
+      name: user.name,
+      avatar: user.avatar,
+      isAdmin: user.isAdmin,
+      defaultLeagueMode: user.defaultLeagueMode,
+    }));
+  } catch (error) {
+    console.error("Could not save the cached account profile.", error);
+  }
+}
+
+function clearCachedAuthUser() {
+  try {
+    localStorage.removeItem(AUTH_USER_STORAGE_KEY);
+  } catch (error) {
+    console.error("Could not clear the cached account profile.", error);
+  }
 }
 
 async function startGoogleLogin() {
@@ -2716,6 +2762,7 @@ async function startGoogleLogin() {
       const response = await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
       if (!response.ok) throw new Error(`로그아웃 실패 (HTTP ${response.status})`);
       authenticatedUser = null;
+      clearCachedAuthUser();
       updateSettingsAuthStatus();
       $("admin-user-list").replaceChildren();
       $("admin-users-status").textContent = "관리자 인증이 필요합니다.";

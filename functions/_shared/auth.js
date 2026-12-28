@@ -1,6 +1,7 @@
 const SESSION_COOKIE = "scrimlab_session";
 const STATE_COOKIE = "scrimlab_oauth_state";
-const SESSION_SECONDS = 8 * 60 * 60;
+const SESSION_SECONDS = 365 * 24 * 60 * 60;
+const SESSION_REFRESH_THRESHOLD = SESSION_SECONDS / 2;
 const USER_LIST_KEY = "allowed-users";
 const LCK_CL_USERS_KEY = "lck-cl-users";
 export const ADMIN_EMAIL = "whddnjsgg@gmail.com";
@@ -71,7 +72,7 @@ export async function isAuthorizedEmail(email, env) {
   if (!normalized) return false;
   if (normalized === ADMIN_EMAIL) return true;
   if (ALLOWED_DOMAINS.some((domain) => normalized.endsWith(domain))) return true;
-  if (!env.AUTH_USERS) return false;
+  if (!env.AUTH_USERS) throw new Error("AUTH_USERS KV namespace is not configured.");
   return (await readAllowedEmails(env)).includes(normalized);
 }
 
@@ -171,33 +172,46 @@ export async function callbackLogin(request, env) {
 
 export async function readSession(request, env) {
   const token = getCookie(request, SESSION_COOKIE);
-  if (!token || !env.SESSION_SECRET) return null;
+  if (!token) return null;
+  if (!env.SESSION_SECRET) throw new Error("SESSION_SECRET is not configured.");
   const parts = token.split(".");
   if (parts.length !== 3) return null;
+  let header;
+  let payload;
+  let signature;
   try {
-    const signingInput = `${parts[0]}.${parts[1]}`;
-    const verified = await crypto.subtle.verify(
-      "HMAC",
-      await signingKey(env.SESSION_SECRET),
-      decodeBase64Url(parts[2]),
-      new TextEncoder().encode(signingInput),
-    );
-    if (!verified) return null;
-    const header = JSON.parse(new TextDecoder().decode(decodeBase64Url(parts[0])));
-    const payload = JSON.parse(new TextDecoder().decode(decodeBase64Url(parts[1])));
-    const email = normalizeEmail(payload.email || payload.sub);
-    if (header.alg !== "HS256" || !email || !Number.isInteger(payload.exp) || payload.exp <= Math.floor(Date.now() / 1000)) return null;
-    if (!(await isAuthorizedEmail(email, env))) return null;
-    return {
-      email,
-      name: typeof payload.name === "string" ? payload.name : email,
-      avatar: typeof payload.avatar === "string" ? payload.avatar : "",
-      isAdmin: email === ADMIN_EMAIL,
-    };
-  } catch (error) {
-    console.error("Could not verify the Google session.", error);
+    header = JSON.parse(new TextDecoder().decode(decodeBase64Url(parts[0])));
+    payload = JSON.parse(new TextDecoder().decode(decodeBase64Url(parts[1])));
+    signature = decodeBase64Url(parts[2]);
+  } catch {
     return null;
   }
+  if (!header || typeof header !== "object" || Array.isArray(header)
+    || !payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  const email = normalizeEmail(payload.email || payload.sub);
+  if (header.alg !== "HS256" || !email || !Number.isInteger(payload.exp) || payload.exp <= Math.floor(Date.now() / 1000)) return null;
+  const signingInput = `${parts[0]}.${parts[1]}`;
+  const verified = await crypto.subtle.verify(
+    "HMAC",
+    await signingKey(env.SESSION_SECRET),
+    signature,
+    new TextEncoder().encode(signingInput),
+  );
+  if (!verified || !(await isAuthorizedEmail(email, env))) return null;
+  return {
+    email,
+    name: typeof payload.name === "string" ? payload.name : email,
+    avatar: typeof payload.avatar === "string" ? payload.avatar : "",
+    isAdmin: email === ADMIN_EMAIL,
+    sessionExpiresAt: payload.exp,
+  };
+}
+
+export async function refreshSessionCookie(user, env) {
+  const now = Math.floor(Date.now() / 1000);
+  if (user.sessionExpiresAt - now > SESSION_REFRESH_THRESHOLD) return null;
+  const session = await createSession(user.email, user.name, user.avatar, env);
+  return cookie(SESSION_COOKIE, session, SESSION_SECONDS);
 }
 
 export async function requireAdmin(request, env) {
