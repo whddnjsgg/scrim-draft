@@ -50,7 +50,11 @@ no-license state file using the Actions cache.
 If access is later granted, remove the local state entry; to reset the Actions
 cache, increment its `grid-no-license-v1` key prefix in the workflow.
 The daily workflow runs at 22:00 KST (13:00 UTC) and requires the repository
-Actions secret `GRID_API_KEY`.
+Actions secret `GRID_API_KEY`. It can also be started manually from GitHub
+Actions; the `밴픽 기록` button dispatches that workflow through the authenticated
+Cloudflare Pages Function using the Pages secret `GRID_SYNC_GITHUB_TOKEN`
+(fine-grained repository token with Actions read/write access). GitHub Actions
+concurrency and the function's active-run check prevent overlapping syncs.
 
 Central Data pagination is capped at 50 rows and spaces requests by 750 ms.
 HTTP 429, transient HTTP errors, and network failures are retried with
@@ -62,7 +66,9 @@ child tournaments, and future scheduled series are skipped.
 - Ready State JSON and GRID/Riot Events files are saved under
   `data/raw/{tournament_id}/{series_id}/`.
 - Parsed completed games are merged by series/game ID into
-  `data/processed/matches.json`. The parser reads State JSON, JSONL, and ZIP
+  `data/processed/matches.json`. The workflow also publishes a key-free
+  `data/processed/grid-sync-status.json` timestamp for the archive's last
+  completed collection. The parser reads State JSON, JSONL, and ZIP
   entries without extracting archive paths to disk. Draft order, teams, patch,
   dates, winners, and available pick positions come from State JSON. Ready
   `.rofl` file metadata is stored per game, but the replay itself is not
@@ -81,6 +87,10 @@ child tournaments, and future scheduled series are skipped.
   not contain complete game data; it never fetches Events or `.rofl` payloads.
   It rebuilds/merges `matches.json` independently of `collected_series.json`,
   so previously collected IDs can recover a missing processed output.
+- Every daily collection ends by merging into `matches.json`, including runs
+  with no new candidates. This preserves the processed output when collected
+  series are skipped. Series cached in `data/state/no_license_series.json` after
+  GRID File Download HTTP 401/403 are skipped on subsequent runs without retrying.
 - International File Download HTTP 401/403 responses are treated as no-license
   skips, not transient failures; their IDs and response statuses are persisted
   separately from completed collection state. Domestic 401/403 responses use

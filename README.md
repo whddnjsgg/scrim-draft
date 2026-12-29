@@ -48,10 +48,13 @@ Oracle's Elixir 가져오기 스크립트는 LCK·LCK CL·LPL·국제대회 밴�
    - `GOOGLE_OAUTH_CLIENT_ID` — Google OAuth Web Client ID
    - `GOOGLE_OAUTH_CLIENT_SECRET` — OAuth client secret (**Secret**으로 저장)
    - `SESSION_SECRET` — 32바이트 이상의 무작위 문자열 (**Secret**으로 저장). PowerShell에서 `-join ((1..48 | ForEach-Object { '{0:x2}' -f (Get-Random -Maximum 256) }) -join '')`처럼 생성할 수 있습니다.
+   - `GRID_SYNC_GITHUB_TOKEN` — `whddnjsgg/scrim-draft` 저장소의 GitHub Actions workflow를 조회하고 실행할 수 있는 Fine-grained token (**Secret**으로 저장, `Actions: Read and write`). `밴픽 기록`의 `실시간 업데이트` 버튼은 로그인 세션을 확인하는 Pages Function을 통해 `daily-grid-sync.yml`을 실행합니다.
 5. Cloudflare Pages **Settings → Bindings**에서 KV namespace를 만들고 변수 이름 `AUTH_USERS`로 바인딩합니다. 허용 이메일 목록은 KV의 `allowed-users` 키에, LCK CL 기본 진입 계정은 `lck-cl-users` 키에 관리됩니다. 팀별 선수 목록은 같은 namespace의 `team-rosters` 키에 `{ version: 1, teams: { "LCK|팀키": { team, TOP, JUNGLE, MID, ADC, SUPPORT } } }` 형식으로 저장되며, 포지션 값은 선수 이름 배열입니다. 기존 KV 바인딩을 그대로 사용하므로 별도 DB나 추가 설정은 필요하지 않습니다.
 6. `/api/auth/me`가 로그인 계정을 표시하는지 확인합니다. `whddnjsgg@gmail.com`으로 로그인하면 관리자 탭에서 다른 Google 이메일을 등록할 수 있습니다. 앱 화면과 정적 리소스는 유효한 세션을 가진 허용 사용자에게만 제공됩니다. 로그인 세션은 `HttpOnly`, `Secure`, `SameSite=Lax` 쿠키에 1년간 보관되며, 로그인 상태에서 앱 요청이 있으면 만료 전에 기간이 갱신됩니다. 브라우저 저장소에는 UI 복원용 계정 프로필만 저장하고 세션 토큰은 저장하지 않습니다.
 
 `GOOGLE_OAUTH_CLIENT_SECRET` 또는 `SESSION_SECRET`을 브라우저 JavaScript, GitHub 저장소, Pages 일반 변수에 넣지 마세요. Cloudflare의 **Secret** 항목에 저장합니다.
+
+`GRID_API_KEY`는 GRID 수집을 위한 GitHub Actions Secret 및 기존 `/api/download-replay`용 Cloudflare Pages Function Secret으로만 사용합니다. 프런트엔드나 API 응답에 넣지 마세요. `밴픽 기록`은 매일 22:00 KST(UTC 13:00)에 최신 JSON을 확인하며, `실시간 업데이트`는 GitHub Actions 수집 완료 후 `matches.json`을 캐시 없이 다시 읽습니다. 버튼 사용에는 위 `GRID_SYNC_GITHUB_TOKEN` 설정과 Cloudflare Pages Functions 배포가 필요합니다. 정적 로컬 미리보기에는 워크플로우 실행 API가 없으므로 버튼 업데이트를 사용할 수 없습니다.
 
 ## 공용 Google Sheets 설정
 

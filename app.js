@@ -1,5 +1,9 @@
 const STORAGE_KEY = "scrimlab-draft-v1";
 const AUTH_USER_STORAGE_KEY = "scrimlab-auth-user-v1";
+const GRID_SYNC_LAST_UPDATED_KEY = "scrimlab-grid-sync-last-updated-v1";
+const GRID_SYNC_LAST_SCHEDULED_DAY_KEY = "scrimlab-grid-sync-last-scheduled-day-v1";
+const GRID_SYNC_SCHEDULE_TARGET_KEY = "scrimlab-grid-sync-schedule-target-v1";
+const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const LANES = [
   { id: "TOP", label: "탑", mark: "T" },
   { id: "JUNGLE", label: "정글", mark: "J" },
@@ -7,7 +11,7 @@ const LANES = [
   { id: "ADC", label: "원딜", mark: "A" },
   { id: "SUPPORT", label: "서폿", mark: "S" },
 ];
-
+const ROSTER_2027 = window.PlayerMatchup.ROSTER_2027;
 const POOL = {
   TOP: ["Aatrox", "Ambessa", "Camille", "Gnar", "Gragas", "Gwen", "Jax", "Kennen", "KSante", "Malphite", "Ornn", "Poppy", "Renekton", "Rumble", "Sion", "Aurora", "Yone", "Zac"],
   JUNGLE: ["Belveth", "Briar", "Elise", "Graves", "JarvanIV", "Karthus", "Kindred", "LeeSin", "Nidalee", "Nocturne", "Sejuani", "Vi", "Viego", "MonkeyKing", "XinZhao", "Zac", "Ivern", "Skarner"],
@@ -81,6 +85,7 @@ let registeredTeamRosters = {};
 let teamRostersLoaded = false;
 let sharedRecordsMode = "pending";
 let sharedRecordsRefresh = null;
+let gridPublishedSyncTimestamp = null;
 let scrimRolloverTimerId = null;
 let sharedRecordsFetchedAt = 0;
 let sharedRecordsRetryAfter = 0;
@@ -98,6 +103,9 @@ let draftHistoryGameOneOnly = false;
 let draftHistoryPickFilter = "ALL";
 let lckcArchiveRecords = null;
 let gridArchiveMatches = [];
+let gridSyncTimerId = null;
+let gridSyncRequestPromise = null;
+let gridScheduledSyncPromise = null;
 let statsLeagues = null;
 let selectedAnalysisPatches = new Set();
 let isCustomPatchSelection = false;
@@ -195,19 +203,31 @@ let playerMatchupSuggestionsOpen = false;
 let playerMatchupSuggestionIndex = -1;
 let playerMatchupSelectedTeam = "";
 let playerMatchupIncludeScrims = false;
-const PLAYER_MATCHUP_TEAM_GROUPS = [{
-  label: "LCK · LCK CL 통합",
-  teams: LEAGUE_TEAM_DIRECTORY.LCK.map((team) => {
-    const challengerTeam = LEAGUE_TEAM_DIRECTORY["LCK CL"].find((entry) => entry.code === `${team.code} CL`);
-    return {
+const PLAYER_MATCHUP_TEAM_GROUPS = ["LCK", "LCK CL"].map((league) => ({
+  label: league,
+  teams: [...LEAGUE_TEAM_DIRECTORY[league]]
+    .sort((left, right) => {
+      const rosterOrder = Object.keys(ROSTER_2027[league] || {});
+      const leftIndex = rosterOrder.indexOf(left.code);
+      const rightIndex = rosterOrder.indexOf(right.code);
+      if (leftIndex >= 0 || rightIndex >= 0) {
+        if (leftIndex < 0) return 1;
+        if (rightIndex < 0) return -1;
+        return leftIndex - rightIndex;
+      }
+      return 0;
+    })
+    .map((team) => ({
       code: team.code,
-      teamNames: [
-        team.code, team.official, ...team.aliases,
-        ...(challengerTeam ? [challengerTeam.code, challengerTeam.official, ...challengerTeam.aliases] : []),
-      ],
-    };
-  }),
-}];
+      label: league === "LCK CL" && team.code === "T1 CL"
+        ? "T1A"
+        : league === "LCK CL" && team.code === "BFX CL"
+          ? "BFX Y"
+          : team.code,
+      league,
+      teamNames: [team.code, team.official, ...team.aliases],
+    })),
+}));
 const playerMatchupExpanded = {
   playerOne: false,
   playerTwo: false,
@@ -367,6 +387,8 @@ function playerMatchupPlayersForTeam(teamCode) {
   const team = PLAYER_MATCHUP_TEAM_GROUPS.flatMap((group) => group.teams)
     .find((entry) => entry.code === teamCode);
   if (!team) return [];
+  const rosterPlayers = rosterPlayersForTeam(team);
+  if (rosterPlayers.length) return rosterPlayers;
   return [...new Set(team.teamNames.flatMap((name) => (
     [...(playerMatchupPlayersByTeam.get(playerMatchupTeamKey(name)) || [])]
   )))].sort((a, b) => a.localeCompare(b, "ko"));
@@ -393,11 +415,11 @@ function renderPlayerMatchupSuggestions() {
       heading.textContent = label;
       const buttons = document.createElement("div");
       buttons.className = "player-matchup-team-buttons";
-      teams.forEach(({ code }) => {
+      teams.forEach(({ code, label: teamLabel }) => {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "player-matchup-team-button";
-        button.textContent = code;
+        button.textContent = teamLabel;
         button.setAttribute("aria-pressed", String(playerMatchupSelectedTeam === code));
         button.addEventListener("mousedown", (event) => event.preventDefault());
         button.addEventListener("click", () => {
@@ -411,13 +433,32 @@ function renderPlayerMatchupSuggestions() {
       group.append(heading, buttons);
       list.appendChild(group);
     });
+    const otherGroup = document.createElement("section");
+    otherGroup.className = "player-matchup-team-group";
+    const otherButton = document.createElement("button");
+    otherButton.type = "button";
+    otherButton.className = "player-matchup-team-button";
+    otherButton.textContent = "기타 / FA / 미소속";
+    otherButton.setAttribute("aria-pressed", String(playerMatchupSelectedTeam === "OTHER"));
+    otherButton.addEventListener("mousedown", (event) => event.preventDefault());
+    otherButton.addEventListener("click", () => {
+      playerMatchupSelectedTeam = "OTHER";
+      playerMatchupSuggestionIndex = -1;
+      input.value = "";
+      renderPlayerMatchups();
+    });
+    otherGroup.appendChild(otherButton);
+    list.appendChild(otherGroup);
 
     const query = input.value.trim().toLocaleLowerCase("ko");
-    const sourceNames = playerMatchupSelectedTeam
-      ? playerMatchupPlayersForTeam(playerMatchupSelectedTeam)
+    const rosteredPlayerKeys = allRosterPlayerKeys();
+    const sourceNames = playerMatchupSelectedTeam === "OTHER"
+      ? playerMatchupNames.filter((name) => !rosteredPlayerKeys.has(playerNameKey(name)))
+      : playerMatchupSelectedTeam
+        ? playerMatchupPlayersForTeam(playerMatchupSelectedTeam)
       : query ? playerMatchupNames : [];
     const filteredNames = sourceNames
-      .filter((name) => !query || name.toLocaleLowerCase("ko").includes(query));
+      .filter((name) => !query || playerNameKey(name).includes(playerNameKey(query)));
     const choices = playerMatchupSelectedTeam ? filteredNames : filteredNames.slice(0, 10);
     const options = document.createElement("div");
     options.className = "player-matchup-player-options";
@@ -3172,24 +3213,332 @@ async function loadGridArchiveMatches() {
   try {
     const controller = new AbortController();
     timeoutId = window.setTimeout(() => controller.abort(), 5000);
-    const response = await fetch("./data/processed/matches.json", {
+    const matchesUrl = new URL("./data/processed/matches.json", location.href);
+    matchesUrl.searchParams.set("_", String(Date.now()));
+    const response = await fetch(matchesUrl, {
       cache: "no-store",
       signal: controller.signal,
     });
-    if (!response.ok) {
-      if (response.status !== 404) throw new Error(`HTTP ${response.status}`);
-      return [];
-    }
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
     const matches = Array.isArray(payload) ? payload : payload?.matches;
     if (!Array.isArray(matches)) throw new Error("matches.json must contain a matches array.");
     return matches;
   } catch (error) {
     console.warn("GRID match archive unavailable; using the existing app archive.", error);
-    return [];
+    throw error;
   } finally {
     if (timeoutId !== undefined) window.clearTimeout(timeoutId);
   }
+}
+
+async function loadPublishedGridSyncTimestamp() {
+  if (location.protocol === "file:") return null;
+  const statusUrl = new URL("./data/processed/grid-sync-status.json", location.href);
+  statusUrl.searchParams.set("_", String(Date.now()));
+  const response = await fetch(statusUrl, { cache: "no-store" });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`GRID sync status unavailable (HTTP ${response.status}).`);
+  const payload = await response.json();
+  const timestamp = Date.parse(payload?.syncedAt || "");
+  if (!Number.isFinite(timestamp)) throw new Error("GRID sync status contains an invalid timestamp.");
+  gridPublishedSyncTimestamp = new Date(timestamp).toISOString();
+  return gridPublishedSyncTimestamp;
+}
+
+function kstDateParts(timestamp = Date.now()) {
+  const kst = new Date(timestamp + KST_OFFSET_MS);
+  return {
+    year: kst.getUTCFullYear(),
+    month: kst.getUTCMonth() + 1,
+    day: kst.getUTCDate(),
+    hour: kst.getUTCHours(),
+  };
+}
+
+function kstDateKey(timestamp = Date.now()) {
+  const { year, month, day } = kstDateParts(timestamp);
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function nextKstGridSyncTime(timestamp = Date.now()) {
+  const { year, month, day, hour } = kstDateParts(timestamp);
+  const todayAtTenKst = Date.UTC(year, month - 1, day, 13, 0, 0);
+  return todayAtTenKst > timestamp || hour < 22
+    ? todayAtTenKst
+    : todayAtTenKst + 24 * 60 * 60 * 1000;
+}
+
+function formatGridSyncTimestamp(timestamp) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en", {
+    timeZone: "Asia/Seoul",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(timestamp)).map(({ type, value }) => [type, value]));
+  return `최근 업데이트: ${parts.month}/${parts.day} ${parts.hour}:${parts.minute}`;
+}
+
+function renderGridSyncTimestamp() {
+  const label = $("draft-history-sync-time");
+  let lastUpdated = "";
+  try {
+    lastUpdated = localStorage.getItem(GRID_SYNC_LAST_UPDATED_KEY) || "";
+  } catch (error) {
+    console.warn("Could not read GRID sync time from browser storage.", error);
+  }
+  const timestamp = Date.parse(lastUpdated);
+  label.textContent = Number.isFinite(timestamp)
+    ? formatGridSyncTimestamp(timestamp)
+    : "최근 업데이트: 확인 전";
+}
+
+function rememberGridSyncTimestamp(timestamp = new Date().toISOString()) {
+  try {
+    localStorage.setItem(GRID_SYNC_LAST_UPDATED_KEY, timestamp);
+  } catch (error) {
+    console.warn("Could not save GRID sync time in browser storage.", error);
+  }
+  renderGridSyncTimestamp();
+}
+
+function setGridSyncStatus(message, stateName = "") {
+  const status = $("draft-history-sync-status");
+  status.textContent = message;
+  status.dataset.state = stateName;
+}
+
+function waitForGridSync(milliseconds) {
+  return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
+}
+
+async function readGridSyncResponse(url, options = {}) {
+  const response = await fetch(url, {
+    ...options,
+    cache: "no-store",
+    credentials: "same-origin",
+    headers: { Accept: "application/json", ...options.headers },
+  });
+  const body = await response.text();
+  let payload = {};
+  if (body) {
+    try {
+      payload = JSON.parse(body);
+    } catch (error) {
+      if (response.ok) throw new Error("The GRID sync service returned an invalid response.", { cause: error });
+    }
+  }
+  return { response, payload };
+}
+
+function gridSyncUserMessage(status) {
+  if (status === 401) return "로그인 후 리플레이 업데이트를 사용할 수 있습니다.";
+  if (status === 403) return "리플레이 업데이트 요청이 거부되었습니다. 사이트에 다시 접속해 주세요.";
+  if (status === 404 || status === 503) return "즉시 업데이트 기능이 서버에 설정되지 않았습니다. 관리자에게 문의해 주세요.";
+  return "리플레이 데이터를 업데이트하지 못했습니다. API 권한 또는 네트워크 상태를 확인해 주세요.";
+}
+
+function changedGridMatchCount(previous, current) {
+  const previousById = new Map(previous.map((match) => [String(match.id), JSON.stringify(match)]));
+  return current.filter((match) => previousById.get(String(match.id)) !== JSON.stringify(match)).length;
+}
+
+async function refreshGridArchiveMatches() {
+  const updatedMatches = await loadGridArchiveMatches();
+  const changedCount = changedGridMatchCount(gridArchiveMatches, updatedMatches);
+  gridArchiveMatches = updatedMatches;
+  renderDraftHistory();
+  renderStats();
+  try {
+    rememberGridSyncTimestamp(await loadPublishedGridSyncTimestamp() || new Date().toISOString());
+  } catch (error) {
+    console.warn("Could not read published GRID sync time.", error);
+    rememberGridSyncTimestamp();
+  }
+  return changedCount;
+}
+
+async function waitForPublishedGridSync(previousTimestamp, notBefore = 0, allowCurrent = false) {
+  const previousTime = Date.parse(previousTimestamp || "") || 0;
+  const deadline = Date.now() + 5 * 60 * 1000;
+  while (Date.now() < deadline) {
+    try {
+      const publishedTimestamp = await loadPublishedGridSyncTimestamp();
+      const publishedTime = Date.parse(publishedTimestamp || "") || 0;
+      if ((allowCurrent || publishedTime > previousTime) && publishedTime >= notBefore) return;
+    } catch (error) {
+      console.warn("Waiting for the published GRID sync status.", error);
+    }
+    await waitForGridSync(5000);
+  }
+  throw new Error("수집은 완료됐지만 최신 데이터 배포를 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+}
+
+async function pollGridSyncCompletion({ requestId = "", runId = "" }) {
+  const deadline = Date.now() + 20 * 60 * 1000;
+  while (Date.now() < deadline) {
+    const query = requestId
+      ? `requestId=${encodeURIComponent(requestId)}`
+      : `runId=${encodeURIComponent(runId)}`;
+    const { response, payload } = await readGridSyncResponse(`/api/grid/sync?${query}`);
+    if (!response.ok) throw new Error(gridSyncUserMessage(response.status));
+    if (payload.status === "completed") {
+      if (payload.conclusion !== "success") throw new Error(gridSyncUserMessage(502));
+      return;
+    }
+    await waitForGridSync(3000);
+  }
+  throw new Error("리플레이 업데이트가 예상보다 오래 걸립니다. 잠시 후 다시 확인해 주세요.");
+}
+
+async function updateGridArchiveNow() {
+  if (gridSyncRequestPromise) return gridSyncRequestPromise;
+  const button = $("draft-history-sync-button");
+  button.disabled = true;
+  button.textContent = "업데이트 중...";
+  setGridSyncStatus("최신 GRID 데이터를 확인하고 있습니다.");
+  gridSyncRequestPromise = (async () => {
+    try {
+      let previousSyncTimestamp = gridPublishedSyncTimestamp;
+      try {
+        previousSyncTimestamp = await loadPublishedGridSyncTimestamp() || previousSyncTimestamp;
+      } catch (error) {
+        console.warn("Could not read the previous GRID sync time.", error);
+      }
+      const { response, payload } = await readGridSyncResponse("/api/grid/sync", { method: "POST" });
+      let runId = payload.runId ? String(payload.runId) : "";
+      let requestId = payload.requestId || "";
+      if (response.status !== 202 && response.status !== 409) {
+        throw new Error(gridSyncUserMessage(response.status));
+      }
+      if (response.status === 409 && !runId) throw new Error(gridSyncUserMessage(502));
+      setGridSyncStatus("GRID 수집 작업이 완료되기를 기다리고 있습니다.");
+      await pollGridSyncCompletion({ requestId, runId });
+      setGridSyncStatus("최신 데이터가 사이트에 반영되기를 기다리고 있습니다.");
+      await waitForPublishedGridSync(
+        previousSyncTimestamp,
+        0,
+        response.status === 409 && payload.status === "completed",
+      );
+      const changedCount = await refreshGridArchiveMatches();
+      const message = changedCount > 0
+        ? `리플레이 업데이트 완료 (신규 ${changedCount}건 반영)`
+        : "이미 최신 상태입니다.";
+      setGridSyncStatus(message, "success");
+      showToast(message, "success", 4500);
+    } catch (error) {
+      console.error("GRID replay update failed.", error);
+      const message = error.message?.startsWith("로그인 ")
+        || error.message?.startsWith("리플레이 업데이트 요청")
+        || error.message?.startsWith("즉시 업데이트 기능")
+        || error.message?.startsWith("리플레이 데이터를")
+        || error.message?.startsWith("리플레이 업데이트가")
+        || error.message?.startsWith("수집은 완료됐지만")
+        ? error.message
+        : gridSyncUserMessage(502);
+      setGridSyncStatus(message, "error");
+      showToast(message, "error", 5500);
+    } finally {
+      button.disabled = false;
+      button.textContent = "실시간 업데이트";
+      gridSyncRequestPromise = null;
+    }
+  })();
+  return gridSyncRequestPromise;
+}
+
+function rememberScheduledGridSyncDay(day) {
+  try {
+    localStorage.setItem(GRID_SYNC_LAST_SCHEDULED_DAY_KEY, day);
+  } catch (error) {
+    console.warn("Could not save scheduled GRID sync date in browser storage.", error);
+  }
+}
+
+async function runScheduledGridSync(day, scheduledAt) {
+  if (gridScheduledSyncPromise) return gridScheduledSyncPromise;
+  gridScheduledSyncPromise = (async () => {
+    const deadline = Date.now() + 2 * 60 * 60 * 1000;
+    try {
+      setGridSyncStatus("오늘의 GRID 업데이트 완료를 기다리고 있습니다.");
+      while (Date.now() < deadline) {
+        const { response, payload } = await readGridSyncResponse("/api/grid/sync?latest=1");
+        if ([404, 401, 403, 503].includes(response.status)) {
+          await waitForPublishedGridSync("", scheduledAt);
+          const changedCount = await refreshGridArchiveMatches();
+          setGridSyncStatus(changedCount
+            ? `리플레이 업데이트 완료 (신규 ${changedCount}건 반영)`
+            : "밴픽 기록을 최신 데이터로 확인했습니다.", "success");
+          rememberScheduledGridSyncDay(day);
+          return;
+        }
+        if (!response.ok) throw new Error(gridSyncUserMessage(response.status));
+
+        const runCreatedAt = Date.parse(payload.createdAt || "");
+        const runBelongsToToday = payload.event === "schedule"
+          && Number.isFinite(runCreatedAt)
+          && runCreatedAt >= scheduledAt - 60 * 60 * 1000;
+        if (runBelongsToToday && payload.status === "completed") {
+          if (payload.conclusion !== "success") throw new Error(gridSyncUserMessage(502));
+          await waitForPublishedGridSync("", scheduledAt);
+          const changedCount = await refreshGridArchiveMatches();
+          setGridSyncStatus(changedCount
+            ? `리플레이 업데이트 완료 (신규 ${changedCount}건 반영)`
+            : "밴픽 기록을 최신 데이터로 확인했습니다.", "success");
+          rememberScheduledGridSyncDay(day);
+          return;
+        }
+        await waitForGridSync(30_000);
+      }
+      throw new Error("정기 GRID 업데이트 상태를 확인하지 못했습니다.");
+    } catch (error) {
+      console.error("Scheduled GRID archive refresh failed.", error);
+      setGridSyncStatus("정기 리플레이 업데이트 상태를 확인하지 못했습니다. 다시 접속하면 재확인합니다.", "error");
+    } finally {
+      gridScheduledSyncPromise = null;
+    }
+  })();
+  return gridScheduledSyncPromise;
+}
+
+function maybeRunScheduledGridSync() {
+  const now = Date.now();
+  let lastScheduledDay = "";
+  let scheduledAt = 0;
+  try {
+    lastScheduledDay = localStorage.getItem(GRID_SYNC_LAST_SCHEDULED_DAY_KEY) || "";
+    scheduledAt = Number(localStorage.getItem(GRID_SYNC_SCHEDULE_TARGET_KEY)) || 0;
+  } catch (error) {
+    console.warn("Could not read GRID sync schedule from browser storage.", error);
+  }
+  if (!scheduledAt || scheduledAt > now) {
+    const { year, month, day, hour } = kstDateParts(now);
+    if (hour < 22) return;
+    scheduledAt = Date.UTC(year, month - 1, day, 13);
+  }
+  const day = kstDateKey(scheduledAt);
+  if (lastScheduledDay === day || gridScheduledSyncPromise) return;
+  void runScheduledGridSync(day, scheduledAt);
+}
+
+function scheduleGridArchiveSync() {
+  if (gridSyncTimerId !== null) window.clearTimeout(gridSyncTimerId);
+  const scheduledAt = nextKstGridSyncTime();
+  try {
+    localStorage.setItem(GRID_SYNC_SCHEDULE_TARGET_KEY, String(scheduledAt));
+  } catch (error) {
+    console.warn("Could not save GRID sync schedule in browser storage.", error);
+  }
+  gridSyncTimerId = window.setTimeout(() => {
+    if (Date.now() + 100 < scheduledAt) {
+      scheduleGridArchiveSync();
+      return;
+    }
+    scheduleGridArchiveSync();
+    void runScheduledGridSync(kstDateKey(scheduledAt), scheduledAt);
+  }, Math.max(100, scheduledAt - Date.now() + 100));
 }
 
 function renderDraftHistoryFilters() {
@@ -4577,11 +4926,39 @@ function getChampionRateSourceRows(includeMatchupMetadata = false) {
 }
 
 function playerNameForRow(row) {
-  return String(row.player || row.playerName || row.playername || "").trim();
+  return window.PlayerMatchup.playerNameForRow(row);
 }
 
 function playerNameKey(name) {
-  return String(name || "").trim().toLocaleLowerCase("ko");
+  return window.PlayerMatchup.playerNameKey(name);
+}
+
+function playerMatchupPositionKey(row) {
+  return window.PlayerMatchup.playerMatchupPositionKey(row);
+}
+
+function playerMatchupSideKey(row) {
+  return window.PlayerMatchup.playerMatchupSideKey(row);
+}
+
+function opponentPlayerNameForRow(row) {
+  return window.PlayerMatchup.opponentPlayerNameForRow(row);
+}
+
+function playerMatchupOpponentForRow(row, rowsByMatchPosition) {
+  return window.PlayerMatchup.playerMatchupOpponentForRow(row, rowsByMatchPosition);
+}
+
+function rosterPlayersForTeam(team) {
+  return window.PlayerMatchup.rosterPlayersForTeam(team.league, team.code);
+}
+
+function allRosterPlayerKeys() {
+  return window.PlayerMatchup.allRosterPlayerKeys();
+}
+
+function sortPlayerMatchupNames(names) {
+  return window.PlayerMatchup.sortPlayerNames(names);
 }
 
 function championDisplayName(id) {
@@ -4683,13 +5060,32 @@ function renderPlayerMatchups() {
       && playerNameForRow(row) && row.champion && row.position)
     : [];
   const scrimRows = playerMatchupIncludeScrims ? makePlayerMatchupScrimRows() : [];
-  const sourceRows = [...officialRows, ...scrimRows];
+  const rawSourceRows = [...officialRows, ...scrimRows];
+  const rowsByMatchPosition = new Map();
+  rawSourceRows.forEach((row) => {
+    const key = playerMatchupPositionKey(row);
+    if (!key) return;
+    if (!rowsByMatchPosition.has(key)) rowsByMatchPosition.set(key, []);
+    rowsByMatchPosition.get(key).push(row);
+  });
+  const sourceRows = rawSourceRows.map((row) => {
+    const opponent = playerMatchupOpponentForRow(row, rowsByMatchPosition);
+    return {
+      ...row,
+      opponentPlayer: opponentPlayerNameForRow(row) || (opponent ? playerNameForRow(opponent) : ""),
+    };
+  });
   document.querySelectorAll("[data-player-matchup-source]").forEach((button) => {
     const active = (button.dataset.playerMatchupSource === "ALL") === playerMatchupIncludeScrims;
     button.classList.toggle("active", active);
     button.setAttribute("aria-pressed", String(active));
   });
-  playerMatchupNames = [...new Set(sourceRows.map(playerNameForRow))].sort((a, b) => a.localeCompare(b, "ko"));
+  playerMatchupNames = sortPlayerMatchupNames([
+    ...sourceRows.map(playerNameForRow),
+    ...Object.values(ROSTER_2027).flatMap((league) => (
+      Object.values(league).flatMap((roster) => LANES.flatMap(({ id }) => roster[id] || []))
+    )),
+  ]);
   playerMatchupPlayersByTeam = new Map();
   sourceRows.forEach((row) => {
     const teamKey = playerMatchupTeamKey(row.team || row.teamName);
@@ -4728,12 +5124,6 @@ function renderPlayerMatchups() {
     return;
   }
 
-  const rowsByMatchPosition = new Map();
-  sourceRows.forEach((row) => {
-    const key = `${row.league}|${row.id}|${String(row.position).toLowerCase()}`;
-    if (!rowsByMatchPosition.has(key)) rowsByMatchPosition.set(key, []);
-    rowsByMatchPosition.get(key).push(row);
-  });
   const playerOneRows = playerOne
     ? sourceRows.filter((row) => playerNameKey(playerNameForRow(row)) === playerNameKey(playerOne))
     : [];
@@ -4743,8 +5133,9 @@ function renderPlayerMatchups() {
   const allMatchups = [];
   if (playerOne && playerTwo && playerNameKey(playerOne) !== playerNameKey(playerTwo)) {
     playerOneRows.forEach((rowOne) => {
-      const opponent = (rowsByMatchPosition.get(`${rowOne.league}|${rowOne.id}|${String(rowOne.position).toLowerCase()}`) || [])
-        .find((row) => playerNameKey(playerNameForRow(row)) === playerNameKey(playerTwo) && row.side !== rowOne.side);
+      const opponent = (rowsByMatchPosition.get(playerMatchupPositionKey(rowOne)) || [])
+        .find((row) => playerNameKey(playerNameForRow(row)) === playerNameKey(playerTwo)
+          && playerMatchupSideKey(row) !== playerMatchupSideKey(rowOne));
       if (!opponent) return;
       allMatchups.push({ playerOne: rowOne, playerTwo: opponent });
     });
@@ -5026,15 +5417,15 @@ function openPlayerChampionGames(playerName, championId, sourceRows, rowsByMatch
     head.appendChild(header);
     const body = document.createElement("tbody");
     games.forEach((rowData) => {
-      const opponents = rowsByMatchPosition.get(`${rowData.id}|${String(rowData.position).toLowerCase()}`) || [];
-      const opponent = opponents.find((row) => row.side !== rowData.side);
+      const opponent = playerMatchupOpponentForRow(rowData, rowsByMatchPosition);
       const row = document.createElement("tr");
       const date = document.createElement("td");
       date.textContent = rowData.date || "날짜 없음";
       const player = document.createElement("td");
       player.textContent = playerName;
       const opponentPlayer = document.createElement("td");
-      opponentPlayer.textContent = opponent ? playerNameForRow(opponent) : "—";
+      opponentPlayer.textContent = opponentPlayerNameForRow(rowData)
+        || (opponent ? playerNameForRow(opponent) : "—");
       const role = playerMatchupPickRole(rowData);
       const roleCell = document.createElement("td");
       roleCell.textContent = role === "FIRST" ? "선픽" : role === "SECOND" ? "후픽" : "—";
@@ -5997,13 +6388,7 @@ function exportRecords() {
 }
 
 function normalizeLane(value) {
-  const text = String(value || "").trim().toLowerCase();
-  if (["top", "탑", "toplane", "top lane"].includes(text)) return "TOP";
-  if (["jungle", "jungler", "jng", "jug", "정글", "jg"].includes(text)) return "JUNGLE";
-  if (["mid", "middle", "미드", "미들"].includes(text)) return "MID";
-  if (["adc", "bot", "bottom", "원딜", "바텀"].includes(text)) return "ADC";
-  if (["support", "sup", "서폿", "서폿터", "supp"].includes(text)) return "SUPPORT";
-  return "";
+  return window.PlayerMatchup.normalizePosition(value);
 }
 
 function gridPlayerLaneMap(team) {
@@ -6756,6 +7141,9 @@ function initForm() {
   $("admin-roster-team").value = DEFAULT_TEAM_BY_LEAGUE[state.leagueMode];
   renderAdminRosterEditor();
   $("history-export").addEventListener("click", exportRecords);
+  $("draft-history-sync-button").addEventListener("click", () => {
+    void updateGridArchiveNow();
+  });
   $("draft-history-load-more").addEventListener("click", () => {
     draftHistoryVisibleCount += 60;
     renderDraftHistory();
@@ -7111,16 +7499,25 @@ function initForm() {
     const rolledOver = checkScrimDate();
     scheduleScrimDateRollover();
     if (!rolledOver && sharedRecordsMode === "remote") void refreshSharedRecords({ notify: false });
+    maybeRunScheduledGridSync();
+    scheduleGridArchiveSync();
   });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
     checkScrimDate();
     scheduleScrimDateRollover();
+    maybeRunScheduledGridSync();
+    scheduleGridArchiveSync();
   });
-  window.addEventListener("pagehide", clearScrimDateRolloverTimer);
+  window.addEventListener("pagehide", () => {
+    clearScrimDateRolloverTimer();
+    if (gridSyncTimerId !== null) window.clearTimeout(gridSyncTimerId);
+  });
   window.addEventListener("pageshow", () => {
     checkScrimDate();
     scheduleScrimDateRollover();
+    maybeRunScheduledGridSync();
+    scheduleGridArchiveSync();
   });
   window.setInterval(() => {
     if (sharedRecordsMode === "remote" && document.visibilityState === "visible") {
@@ -7132,9 +7529,19 @@ function initForm() {
 async function init() {
   loadState();
   initForm();
+  renderGridSyncTimestamp();
+  void loadPublishedGridSyncTimestamp()
+    .then((timestamp) => {
+      if (timestamp) rememberGridSyncTimestamp(timestamp);
+    })
+    .catch((error) => console.warn("Could not read published GRID sync time.", error));
   checkScrimDate();
   scheduleScrimDateRollover();
-  gridArchiveMatches = await loadGridArchiveMatches();
+  try {
+    gridArchiveMatches = await loadGridArchiveMatches();
+  } catch {
+    gridArchiveMatches = [];
+  }
   renderBoard();
   renderHistory();
   renderDraftHistory();
@@ -7147,6 +7554,8 @@ async function init() {
   await refreshSharedRecords();
   renderHistory();
   renderRecordViews();
+  maybeRunScheduledGridSync();
+  scheduleGridArchiveSync();
 }
 
 init();

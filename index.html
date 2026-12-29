@@ -22,18 +22,19 @@
     <script src="./data/oe-2026-champions.js" defer></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
     <script src="./patch-utils.js" defer></script>
+    <script src="./player-matchup.js" defer></script>
     <script src="./app.js" defer></script>
   </head>
   <body>
     <div class="app-shell">
       <header class="topbar">
-        <a class="brand" href="#" aria-label="스크림 랩 홈">
+        <a class="brand" href="#" aria-label="KRX scrimlab 홈">
           <span class="brand-mark" aria-hidden="true">
             <svg viewBox="0 0 32 32" fill="none">
               <path d="M7 25 15.8 7l4.3 8.5L25 7l-4.1 18L16.3 16 11 25H7Z" fill="currentColor" />
             </svg>
           </span>
-          <span class="brand-name">scrim<span>lab</span></span>
+          <span class="brand-name">KRX scrim<span>lab</span></span>
           <span class="brand-divider"></span>
           <span class="brand-context">DRAFT ROOM</span>
         </a>
@@ -257,8 +258,15 @@
         <section class="view" id="draft-history-view">
           <div class="draft-history-toolbar">
             <div class="draft-history-filters" id="draft-history-filters" role="group" aria-label="밴픽 기록 팀 필터"></div>
-            <span class="history-total" id="draft-history-total">0세트</span>
+            <div class="draft-history-toolbar-actions">
+              <div class="draft-history-sync-controls">
+                <button class="button button-outline draft-history-sync-button" id="draft-history-sync-button" type="button">실시간 업데이트</button>
+                <span class="draft-history-sync-time" id="draft-history-sync-time">최근 업데이트: 확인 전</span>
+              </div>
+              <span class="history-total" id="draft-history-total">0세트</span>
+            </div>
           </div>
+          <div class="draft-history-sync-status" id="draft-history-sync-status" role="status" aria-live="polite"></div>
           <div class="draft-history-view-filters" role="group" aria-label="세트 및 선후픽 필터">
             <button class="draft-history-filter" id="draft-history-game-one-filter" type="button" aria-pressed="false">1세트만 보기</button>
             <button class="draft-history-filter" id="draft-history-first-pick-filter" type="button" aria-pressed="false">선픽만 보기</button>

@@ -398,6 +398,15 @@ kbd { padding: 2px 4px; color: #a1a39b; background: var(--surface-subtle); borde
 .draft-history-empty[hidden] { display: none; }
 .draft-history-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .draft-history-filters { display: flex; flex-wrap: wrap; gap: 5px; }
+.draft-history-toolbar-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 12px; }
+.draft-history-sync-controls { display: flex; align-items: center; gap: 8px; }
+.draft-history-sync-button { min-height: 30px; padding: 0 10px; font-size: 9px; }
+.draft-history-sync-button:disabled { opacity: .65; cursor: wait; }
+.draft-history-sync-time { color: var(--muted); font-size: 9px; white-space: nowrap; }
+.draft-history-sync-status { min-height: 0; margin: -3px 0 8px; color: var(--muted); font-size: 10px; }
+.draft-history-sync-status:empty { display: none; }
+.draft-history-sync-status[data-state="success"] { color: var(--accent); }
+.draft-history-sync-status[data-state="error"] { color: var(--red); }
 .draft-history-view-filters { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
 .draft-history-filter { min-height: 30px; padding: 0 11px; color: #aeb1a8; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 6px; cursor: pointer; font-size: 9px; font-weight: 600; }
 .draft-history-filter:hover { color: var(--text); border-color: #4a4e42; }
@@ -829,6 +838,10 @@ kbd { padding: 2px 4px; color: #a1a39b; background: var(--surface-subtle); borde
   .champion-grid { height: 440px; flex-basis: 440px; grid-template-columns: repeat(9,minmax(0,1fr)); }
   .history-summary, .stats-kpis { grid-template-columns: repeat(2,1fr); }
   .history-summary-stats { grid-template-columns: minmax(0, 1fr); }
+  .draft-history-toolbar { align-items: flex-start; flex-direction: column; gap: 8px; }
+  .draft-history-filters { max-width: 100%; }
+  .draft-history-toolbar-actions { width: 100%; justify-content: space-between; }
+  .draft-history-sync-controls { flex-wrap: wrap; }
   .stats-grid, .stats-metric-grid { grid-template-columns: 1fr; }
   .analysis-primary-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .analysis-secondary-filters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -860,6 +873,7 @@ kbd { padding: 2px 4px; color: #a1a39b; background: var(--surface-subtle); borde
 }
 
 @media (max-width: 490px) {
+  .draft-history-sync-controls { align-items: flex-start; flex-direction: column; gap: 5px; }
   .app-shell { width: calc(100% - 24px); }
   .brand-mark { width: 28px; height: 28px; }
   .brand-name { font-size: 15px; }
