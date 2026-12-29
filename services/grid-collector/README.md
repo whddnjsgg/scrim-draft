@@ -56,6 +56,36 @@ Cloudflare Pages Function using the Pages secret `GRID_SYNC_GITHUB_TOKEN`
 (fine-grained repository token with Actions read/write access). GitHub Actions
 concurrency and the function's active-run check prevent overlapping syncs.
 
+The same daily run separately queries only `SCRIM` series containing the
+verified GRID team IDs in `scrims_config.json` (KRX `47961`; KRX CL `4099`).
+The query uses title ID `3`, omits tournament filters, and rechecks the recent
+daily window so replay files uploaded after a match can be discovered. Scrim
+matches are deduplicated by `(grid_series_id, game_number)` and written only to
+the ignored `data/private/scrim_matches.json`; they never enter the official
+`matches.json` or official stats pipeline. Incomplete/missing drafts do not
+discard the game result or replay metadata. SCRIM no-license IDs and statuses
+are persisted inside this same private archive, not in public Actions caches.
+Live file-list checks confirmed replay IDs such as `replay-riot-game-1`, `.rofl`
+filenames, and `ready` status; series still in progress can have no replay yet.
+
+**Private archive deployment is required before enabling production SCRIM
+collection.** This repository is public, so the workflow does not commit the
+private archive. Configure a Cloudflare KV namespace and bind it to the Pages
+project as `SCRIM_ARCHIVE`. Configure these GitHub Actions repository secrets
+for publishing:
+
+- `CLOUDFLARE_API_TOKEN` (Cloudflare API token with permission to read/write
+  values in the selected KV namespace)
+- `CLOUDFLARE_ACCOUNT_ID`
+- `SCRIM_KV_NAMESPACE_ID`
+
+The Pages Function `GET /api/grid/scrims` requires the existing
+`scrimlab_session` authentication and reads only that KV binding. Without the
+binding, the route returns 503 and the UI retains its previously displayed
+records. The replay download continues to use the existing authenticated
+`/api/download-replay` proxy and server-side `GRID_API_KEY`. Do not commit
+`data/private/` or publish its contents through static files/artifacts.
+
 Central Data pagination is capped at 50 rows and spaces requests by 750 ms.
 HTTP 429, transient HTTP errors, and network failures are retried with
 `Retry-After` or exponential backoff. Series are queried as `ESPORTS`, including

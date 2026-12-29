@@ -24,6 +24,9 @@ jobs:
     env:
       GRID_API_KEY: ${{ secrets.GRID_API_KEY }}
       GRID_BASE_URL: https://api.grid.gg
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      SCRIM_KV_NAMESPACE_ID: ${{ secrets.SCRIM_KV_NAMESPACE_ID }}
 
     steps:
       - name: Checkout repository
@@ -45,8 +48,14 @@ jobs:
           restore-keys: |
             grid-no-license-v1-${{ runner.os }}-
 
+      - name: Restore private SCRIM archive
+        run: node services/grid-collector/sync-scrim-archive.js --pull
+
       - name: Collect recent GRID matches
         run: node services/grid-collector/main.js --daily
+
+      - name: Publish private SCRIM archive
+        run: node services/grid-collector/sync-scrim-archive.js --push
 
       - name: Record sync completion time
         run: |

@@ -1,0 +1,15 @@
+{
+  "titleId": "3",
+  "teams": [
+    {
+      "id": "47961",
+      "tier": "LCK",
+      "label": "KRX 스크림"
+    },
+    {
+      "id": "4099",
+      "tier": "LCK CL",
+      "label": "KRX CL 스크림"
+    }
+  ]
+}

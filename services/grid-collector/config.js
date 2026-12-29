@@ -11,6 +11,8 @@ export const TOURNAMENTS_CACHE = resolve(PROCESSED_DIR, "tournaments_2026.json")
 export const MATCHES_PATH = resolve(PROCESSED_DIR, "matches.json");
 export const COLLECTED_SERIES_PATH = resolve(STATE_DIR, "collected_series.json");
 export const NO_LICENSE_SERIES_PATH = resolve(STATE_DIR, "no_license_series.json");
+export const PRIVATE_DIR = resolve(REPOSITORY_ROOT, "data/private");
+export const SCRIM_ARCHIVE_PATH = resolve(PRIVATE_DIR, "scrim_matches.json");
 
 export async function loadEnvironment() {
   let contents;
@@ -57,6 +59,23 @@ export async function loadCollectorConfig() {
   }
   if (!config.tournamentNameKeywords || typeof config.tournamentNameKeywords !== "object") {
     throw new Error("tournamentNameKeywords must define target tournament names.");
+  }
+  return config;
+}
+
+export async function loadScrimCollectorConfig() {
+  const configPath = resolve(SERVICE_DIR, "scrims_config.json");
+  const config = JSON.parse(await readFile(configPath, "utf8"));
+  if (!/^\d+$/.test(String(config.titleId))
+    || !Array.isArray(config.teams)
+    || config.teams.length === 0
+    || config.teams.some((team) => (
+      !/^\d+$/.test(String(team.id))
+      || !["LCK", "LCK CL"].includes(team.tier)
+      || typeof team.label !== "string"
+      || !team.label
+    ))) {
+    throw new Error("Scrim collector configuration requires a titleId and verified team IDs.");
   }
   return config;
 }

@@ -7,6 +7,7 @@ import {
   classifyGridFile,
   downloadFile,
   fetchSeriesState,
+  fetchScrimSeriesForTeam,
   fetchSeriesForTournament,
   gameNumberForGridFile,
   GridNoLicenseError,
@@ -18,7 +19,7 @@ import {
   requestWithRetry,
   saveNoLicenseSeries,
 } from "../collector.js";
-import { parseSeriesState } from "../parser.js";
+import { parseScrimSeriesState, parseSeriesState } from "../parser.js";
 
 const config = {
   pageSize: 50,
@@ -75,6 +76,54 @@ test("series discovery follows every allSeries cursor page", async (t) => {
 
   assert.deepEqual(cursors, [null, "cursor-1"]);
   assert.deepEqual(series.map((item) => item.id), ["series-1", "series-2"]);
+});
+
+test("SCRIM discovery uses only the configured team ID and validates returned team membership", async (t) => {
+  const originalFetch = globalThis.fetch;
+  const originalApiKey = process.env.GRID_API_KEY;
+  process.env.GRID_API_KEY = "test-key";
+  let requestBody;
+  globalThis.fetch = async (_url, init) => {
+    requestBody = JSON.parse(init.body);
+    return new Response(JSON.stringify({
+      data: {
+        allSeries: {
+          edges: [
+            { node: {
+              id: "scrim-1",
+              type: "SCRIM",
+              startTimeScheduled: "2026-12-29T10:00:00Z",
+              teams: [{ baseInfo: { id: "47961", name: "KIWOOM DRX" } }],
+            } },
+            { node: {
+              id: "scrim-other",
+              type: "SCRIM",
+              teams: [{ baseInfo: { id: "4272", name: "DRX Academy" } }],
+            } },
+            { node: { id: "official-1", type: "ESPORTS", teams: [] } },
+          ],
+          pageInfo: { endCursor: null, hasNextPage: false },
+        },
+      },
+    }), { headers: { "content-type": "application/json" } });
+  };
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    if (originalApiKey === undefined) delete process.env.GRID_API_KEY;
+    else process.env.GRID_API_KEY = originalApiKey;
+  });
+
+  const series = await fetchScrimSeriesForTeam(
+    { id: "47961", tier: "LCK", label: "KRX 스크림" },
+    { titleId: "3" },
+    config,
+  );
+  assert.equal(requestBody.variables.titleId, "3");
+  assert.equal(requestBody.variables.teamId, "47961");
+  assert.match(requestBody.query, /teamId: \$teamId, type: SCRIM/);
+  assert.doesNotMatch(requestBody.query, /tournamentId|tournament:/);
+  assert.deepEqual(series.map(({ id }) => id), ["scrim-1"]);
+  assert.equal(series[0].teamTier, "LCK");
 });
 
 test("Series State fallback requests game drafts from the dedicated GraphQL endpoint", async (t) => {
@@ -189,6 +238,108 @@ test("completed State JSON produces ordered draft actions and pick positions", (
     id: "series-1",
     tournamentId: "tournament-1",
     tournamentName: "LCK 2026",
+  });
+
+  test("SCRIM parser retains results and replay metadata when draft actions are incomplete", () => {
+    const parsed = parseScrimSeriesState({
+      seriesState: {
+        startedAt: "2026-12-29T10:00:00Z",
+        games: [{
+          sequenceNumber: 1,
+          teams: [
+            { id: "blue", name: "KIWOOM DRX", side: "BLUE", won: true },
+            { id: "red", name: "KT Rolster", side: "RED", won: false },
+          ],
+          draftActions: [{
+            sequenceNumber: 1,
+            type: "PICK",
+            drafter: { id: "blue" },
+            draftable: { id: "Ahri", name: "Ahri" },
+          }],
+        }],
+      },
+    }, {
+      id: "scrim-1",
+      teamTier: "LCK",
+      teamLabel: "KRX 스크림",
+      startTimeScheduled: "2026-12-29T10:00:00Z",
+    }, [{
+      kind: "replay",
+      status: "ready",
+      fileId: "replay-riot-game-1",
+      fileName: "replay_riot_scrim-1_1.rofl",
+      seriesId: "scrim-1",
+      gameNumber: 1,
+    }]);
+
+    assert.equal(parsed.length, 1);
+    assert.equal(parsed[0].seriesType, "SCRIM");
+    assert.equal(parsed[0].winnerSide, "BLUE");
+    assert.equal(parsed[0].actions.length, 1);
+    assert.equal(parsed[0].replayStatus, "READY");
+    assert.equal(parsed[0].replayFile.fileId, "replay-riot-game-1");
+  });
+
+  test("SCRIM parser marks missing and pending replay files separately", () => {
+    const state = {
+      games: [{
+        sequenceNumber: 1,
+        teams: [
+          { id: "blue", name: "Blue", side: "BLUE", won: false },
+          { id: "red", name: "Red", side: "RED", won: false },
+        ],
+        draftActions: [],
+      }],
+    };
+    const metadata = { id: "scrim-2", teamTier: "LCK CL", teamLabel: "KRX CL 스크림" };
+    assert.equal(parseScrimSeriesState(state, metadata)[0].replayStatus, "MISSING");
+    assert.equal(parseScrimSeriesState(state, metadata, [{
+      kind: "replay",
+      status: "processing",
+      gameNumber: 1,
+    }])[0].replayStatus, "PENDING");
+  });
+
+  test("SCRIM parser preserves downloadable replay metadata when Series State is absent", () => {
+    const parsed = parseScrimSeriesState(null, {
+      id: "scrim-3",
+      teamTier: "LCK",
+      teamLabel: "KRX 스크림",
+      startTimeScheduled: "2026-12-29T10:00:00Z",
+    }, [{
+      kind: "replay",
+      status: "ready",
+      fileId: "replay-riot-game-2",
+      fileName: "replay_riot_scrim-3_2.rofl",
+      seriesId: "scrim-3",
+      gameNumber: 2,
+    }]);
+
+    assert.equal(parsed.length, 1);
+    assert.equal(parsed[0].gameNumber, 2);
+    assert.equal(parsed[0].winnerSide, null);
+    assert.equal(parsed[0].replayFile.fileId, "replay-riot-game-2");
+  });
+
+  test("SCRIM parser retains games when GRID omits side assignments", () => {
+    const parsed = parseScrimSeriesState({
+      games: [{
+        sequenceNumber: 1,
+        teams: [
+          { id: "team-1", name: "Team One", won: true },
+          { id: "team-2", name: "Team Two", won: false },
+        ],
+        draftActions: [],
+      }],
+    }, {
+      id: "scrim-4",
+      teamTier: "LCK",
+      teamLabel: "KRX 스크림",
+    });
+    assert.equal(parsed.length, 1);
+    assert.equal(parsed[0].blueTeamName, "블루 진영 정보 없음");
+    assert.deepEqual(parsed[0].participantNames, ["Team One", "Team Two"]);
+    assert.equal(parsed[0].winnerSide, null);
   });
 
   assert.equal(parsed.completed, true);

@@ -98,11 +98,13 @@ let selectedSlotIndex = null;
 let noBanEnterTimerId = null;
 let noBanEnterStep = null;
 let draftHistoryFilter = "ALL";
+let draftHistorySourceFilter = "ALL";
 let draftHistoryVisibleCount = 60;
 let draftHistoryGameOneOnly = false;
 let draftHistoryPickFilter = "ALL";
 let lckcArchiveRecords = null;
 let gridArchiveMatches = [];
+let gridScrimArchiveMatches = [];
 let gridSyncTimerId = null;
 let gridSyncRequestPromise = null;
 let gridScheduledSyncPromise = null;
@@ -3207,6 +3209,78 @@ function makeGridArchiveRecords() {
   });
 }
 
+function makeGridScrimArchiveRecords() {
+  return gridScrimArchiveMatches.flatMap((match) => {
+    if (!match || typeof match !== "object"
+      || !["LCK", "LCK CL"].includes(match.teamTier)
+      || String(match.seriesType || "").toUpperCase() !== "SCRIM") return [];
+    const blueTeamName = String(match.blueTeamName || "");
+    const redTeamName = String(match.redTeamName || "");
+    if (!blueTeamName || !redTeamName) return [];
+    const actions = Array(20).fill(null);
+    for (const action of Array.isArray(match.actions) ? match.actions : []) {
+      const index = Number(action?.sequenceNumber) - 1;
+      const kind = String(action?.kind || "").toUpperCase();
+      const side = String(action?.side || action?.team || "").toUpperCase();
+      if (!Number.isInteger(index) || index < 0 || index >= actions.length
+        || !["BAN", "PICK"].includes(kind)
+        || !["BLUE", "RED"].includes(side)
+        || !(action.championName || action.id)) continue;
+      actions[index] = {
+        id: String(action.championName || action.id),
+        kind,
+        team: side,
+        lane: action.lane || null,
+      };
+    }
+    const league = match.teamTier;
+    const firstPickSide = ["BLUE", "RED"].includes(String(match.firstPickSide || "").toUpperCase())
+      ? String(match.firstPickSide).toUpperCase()
+      : null;
+    const winnerSide = ["BLUE", "RED"].includes(String(match.winnerSide || "").toUpperCase())
+      ? String(match.winnerSide).toUpperCase()
+      : null;
+    const gameNumber = Number(match.gameNumber);
+    const replayFile = match.replayFile
+      && typeof match.replayFile.fileId === "string"
+      && typeof match.replayFile.seriesId === "string"
+      && Number(match.replayFile.gameNumber) === gameNumber
+      && /\.rofl$/i.test(String(match.replayFile.fileName || ""))
+      ? {
+        fileId: match.replayFile.fileId,
+        seriesId: match.replayFile.seriesId,
+        gameNumber,
+        fileName: match.replayFile.fileName,
+      }
+      : null;
+    return [{
+      id: `grid-scrim:${match.id}`,
+      source: "GRID",
+      seriesType: "SCRIM",
+      teamTier: league,
+      league,
+      tournamentName: match.tournamentName || (league === "LCK" ? "KRX 스크림" : "KRX CL 스크림"),
+      date: match.date || "",
+      patchVersion: match.patchVersion || "",
+      gameNumber: Number.isInteger(gameNumber) && gameNumber > 0 ? gameNumber : 1,
+      matchType: "스크림",
+      ourTeam: displayTeamName(blueTeamName, league),
+      opponentTeam: displayTeamName(redTeamName, league),
+      blueTeam: "OUR",
+      blueSide: "OUR",
+      blueTeamName: displayTeamName(blueTeamName, league),
+      redTeamName: displayTeamName(redTeamName, league),
+      firstPick: firstPickSide === "BLUE" ? "선픽" : firstPickSide === "RED" ? "후픽" : "미정",
+      redFirstPick: firstPickSide === "BLUE" ? "후픽" : firstPickSide === "RED" ? "선픽" : "미정",
+      result: winnerSide ? (winnerSide === "BLUE" ? "승" : "패") : "미정",
+      leagueTier: league,
+      actions,
+      replayFile,
+      replayStatus: String(match.replayStatus || (replayFile ? "READY" : "MISSING")),
+    }];
+  });
+}
+
 async function loadGridArchiveMatches() {
   if (location.protocol === "file:") return [];
   let timeoutId;
@@ -3230,6 +3304,21 @@ async function loadGridArchiveMatches() {
   } finally {
     if (timeoutId !== undefined) window.clearTimeout(timeoutId);
   }
+}
+
+async function loadGridScrimArchiveMatches() {
+  if (location.protocol === "file:") return [];
+  const archiveUrl = new URL("/api/grid/scrims", location.origin);
+  archiveUrl.searchParams.set("_", String(Date.now()));
+  const response = await fetch(archiveUrl, {
+    cache: "no-store",
+    credentials: "same-origin",
+    headers: { Accept: "application/json" },
+  });
+  if (!response.ok) throw new Error(`Private SCRIM archive unavailable (HTTP ${response.status}).`);
+  const payload = await response.json();
+  if (!Array.isArray(payload?.matches)) throw new Error("Private SCRIM archive must contain a matches array.");
+  return payload.matches;
 }
 
 async function loadPublishedGridSyncTimestamp() {
@@ -3347,8 +3436,17 @@ function changedGridMatchCount(previous, current) {
 
 async function refreshGridArchiveMatches() {
   const updatedMatches = await loadGridArchiveMatches();
-  const changedCount = changedGridMatchCount(gridArchiveMatches, updatedMatches);
+  let updatedScrimMatches = gridScrimArchiveMatches;
+  try {
+    updatedScrimMatches = await loadGridScrimArchiveMatches();
+  } catch (error) {
+    console.warn("Could not refresh the authenticated KRX SCRIM archive; retaining the displayed data.", error);
+    throw new Error("리플레이 데이터를 업데이트하지 못했습니다. API 권한 또는 네트워크 상태를 확인해 주세요.", { cause: error });
+  }
+  const changedCount = changedGridMatchCount(gridArchiveMatches, updatedMatches)
+    + changedGridMatchCount(gridScrimArchiveMatches, updatedScrimMatches);
   gridArchiveMatches = updatedMatches;
+  gridScrimArchiveMatches = updatedScrimMatches;
   renderDraftHistory();
   renderStats();
   try {
@@ -3543,7 +3641,7 @@ function scheduleGridArchiveSync() {
 
 function renderDraftHistoryFilters() {
   const container = $("draft-history-filters");
-  const discoveredTeams = [...new Set([...makeLckcArchiveRecords(), ...state.records]
+  const discoveredTeams = [...new Set([...makeLckcArchiveRecords(), ...makeGridScrimArchiveRecords(), ...state.records]
     .filter((record) => recordMatchesLeagueMode(record))
     .flatMap((record) => [record.blueTeamName, record.redTeamName]))]
     .filter(Boolean);
@@ -3565,6 +3663,26 @@ function renderDraftHistoryFilters() {
     button.className = `draft-history-filter${draftHistoryFilter === value ? " active" : ""}`;
     button.dataset.draftHistoryFilter = value;
     button.setAttribute("aria-pressed", String(draftHistoryFilter === value));
+    button.textContent = label;
+    container.appendChild(button);
+  });
+}
+
+function renderDraftHistorySourceFilters() {
+  const container = $("draft-history-source-filters");
+  const filters = [
+    { value: "ALL", label: "전체" },
+    { value: "OFFICIAL", label: "공식" },
+    { value: "KRX_SCRIM", label: "KRX 스크림" },
+    { value: "KRX_CL_SCRIM", label: "KRX CL 스크림" },
+  ];
+  container.replaceChildren();
+  filters.forEach(({ value, label }) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `draft-history-filter${draftHistorySourceFilter === value ? " active" : ""}`;
+    button.dataset.draftHistorySourceFilter = value;
+    button.setAttribute("aria-pressed", String(draftHistorySourceFilter === value));
     button.textContent = label;
     container.appendChild(button);
   });
@@ -3597,6 +3715,7 @@ function sortDraftHistoryByMatchup(records) {
 
 function renderDraftHistory() {
   const container = $("draft-history-groups");
+  renderDraftHistorySourceFilters();
   renderDraftHistoryFilters();
   const selectedTeam = draftHistoryFilter.startsWith("TEAM:") ? draftHistoryFilter.slice(5) : "";
   const otherTeamFilter = draftHistoryFilter === "OTHER";
@@ -3610,10 +3729,14 @@ function renderDraftHistory() {
   $("draft-history-first-pick-filter").setAttribute("aria-pressed", String(draftHistoryPickFilter === "FIRST"));
   $("draft-history-second-pick-filter").classList.toggle("active", draftHistoryPickFilter === "SECOND");
   $("draft-history-second-pick-filter").setAttribute("aria-pressed", String(draftHistoryPickFilter === "SECOND"));
-  const allRecords = [...state.records, ...makeLckcArchiveRecords()]
+  const allRecords = [...state.records, ...makeLckcArchiveRecords(), ...makeGridScrimArchiveRecords()]
     .filter((record) => recordMatchesLeagueMode(record));
   const records = allRecords
     .filter((record) => {
+      const isScrim = String(record.seriesType || "").toUpperCase() === "SCRIM";
+      if (draftHistorySourceFilter === "OFFICIAL" && isScrim) return false;
+      if (draftHistorySourceFilter === "KRX_SCRIM" && (!isScrim || record.teamTier !== "LCK")) return false;
+      if (draftHistorySourceFilter === "KRX_CL_SCRIM" && (!isScrim || record.teamTier !== "LCK CL")) return false;
       const recordTeams = [
         record.blueTeamName || record.ourTeam,
         record.redTeamName || record.opponentTeam,
@@ -3711,7 +3834,9 @@ function makeDraftArchiveCard(record, showDatePatch = false) {
   if (record.source === "GRID") {
     replayButton = document.createElement("a");
     replayButton.className = `draft-archive-replay-download${record.replayFile ? "" : " disabled"}`;
-    replayButton.textContent = record.replayFile ? "리플레이 다운로드" : "리플레이 없음";
+    replayButton.textContent = record.replayFile ? "리플레이 다운로드"
+      : record.replayStatus === "NO_LICENSE" ? "권한 없음"
+        : record.replayStatus === "PENDING" ? "리플레이 업로드 대기" : "리플레이 없음";
     replayButton.setAttribute("aria-disabled", String(!record.replayFile));
     if (record.replayFile) {
       const query = new URLSearchParams({
@@ -7170,6 +7295,13 @@ function initForm() {
     draftHistoryVisibleCount = 60;
     renderDraftHistory();
   });
+  $("draft-history-source-filters").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-draft-history-source-filter]");
+    if (!button) return;
+    draftHistorySourceFilter = button.dataset.draftHistorySourceFilter;
+    draftHistoryVisibleCount = 60;
+    renderDraftHistory();
+  });
   document.querySelectorAll("[data-close-modal]").forEach((button) => button.addEventListener("click", closeSettings));
   $("settings-modal").addEventListener("click", (event) => { if (event.target === $("settings-modal")) closeSettings(); });
   document.addEventListener("keydown", (event) => {
@@ -7541,6 +7673,11 @@ async function init() {
     gridArchiveMatches = await loadGridArchiveMatches();
   } catch {
     gridArchiveMatches = [];
+  }
+  try {
+    gridScrimArchiveMatches = await loadGridScrimArchiveMatches();
+  } catch (error) {
+    console.warn("Authenticated KRX SCRIM archive unavailable; using the existing archive.", error);
   }
   renderBoard();
   renderHistory();

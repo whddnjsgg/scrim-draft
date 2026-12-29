@@ -1,14 +1,18 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import {
   COLLECTED_SERIES_PATH,
   PROCESSED_DIR,
+  PRIVATE_DIR,
+  SCRIM_ARCHIVE_PATH,
   loadCollectorConfig,
+  loadScrimCollectorConfig,
   loadEnvironment,
 } from "./config.js";
 import {
   collectSeriesFiles,
   discoverTargetTournaments,
   fetchSeriesState,
+  fetchScrimSeriesForTeam,
   fetchSeriesForTournament,
   GridNoLicenseError,
   isInternationalSeries,
@@ -17,12 +21,14 @@ import {
   loadNoLicenseSeries,
   saveCollectedSeries,
   saveNoLicenseSeries,
+  writeJsonAtomically,
 } from "./collector.js";
 import {
   listRawSeries,
   loadProcessedSeriesIds,
   mergeProcessedMatches,
   parseSeriesDirectory,
+  parseScrimSeriesState,
   parseSeriesState,
 } from "./parser.js";
 import { verifyProcessedData } from "./verify.js";
@@ -177,6 +183,133 @@ async function collectMatches(config, { daily = false } = {}) {
   if (failed) process.exitCode = 1;
 }
 
+async function collectScrimMatches(config, { daily = false } = {}) {
+  const scrimConfig = await loadScrimCollectorConfig();
+  const archive = await readScrimArchive();
+  const byNaturalKey = new Map(archive.matches.map((match) => [
+    `${match.grid_series_id}:${match.gameNumber}`,
+    match,
+  ]));
+  const noLicenseSeries = new Map((archive.noLicenseSeries || []).map((entry) => [
+    entry.seriesId,
+    {
+      tournamentName: entry.tournamentName,
+      httpStatus: entry.httpStatus,
+      skippedAt: entry.skippedAt,
+    },
+  ]));
+  if ([...noLicenseSeries.entries()].some(([seriesId, entry]) => (
+    typeof seriesId !== "string" || !seriesId || ![401, 403].includes(entry.httpStatus)
+  ))) {
+    throw new Error("Private SCRIM archive contains invalid no-license state.");
+  }
+  let updatedGames = 0;
+  let missingState = 0;
+  let skipped = 0;
+  let failed = 0;
+  for (const [naturalKey, match] of byNaturalKey) {
+    if (noLicenseSeries.has(String(match.grid_series_id))) {
+      byNaturalKey.set(naturalKey, { ...match, replayStatus: "NO_LICENSE", replayFile: null });
+    }
+  }
+  const seriesById = new Map();
+  for (const team of scrimConfig.teams) {
+    try {
+      const since = daily ? Date.now() - config.dailyLookbackDays * 24 * 60 * 60 * 1000 : 0;
+      const series = await fetchScrimSeriesForTeam(team, scrimConfig, config, { since });
+      series.forEach((item) => seriesById.set(item.id, item));
+    } catch (error) {
+      failed += 1;
+      console.error(`KRX SCRIM discovery failed for ${team.tier} (${error.name}).`);
+    }
+  }
+  const candidates = [...seriesById.values()]
+    .filter((series) => !noLicenseSeries.has(series.id))
+    .filter((series) => !daily || isWithinDailyWindow(series, Date.now(), config.dailyLookbackDays))
+    .sort((left, right) =>
+      String(left.startTimeScheduled || "").localeCompare(String(right.startTimeScheduled || "")),
+    );
+  console.log(`\nFound ${seriesById.size} verified KRX SCRIM series; ${candidates.length} in the ${daily ? `last ${config.dailyLookbackDays} days` : "selected window"}.`);
+
+  for (const [index, series] of candidates.entries()) {
+    try {
+      const downloads = await collectSeriesFiles(series, config, { downloadKinds: [] });
+      let state = null;
+      try {
+        state = await fetchSeriesState(series.id, config);
+      } catch (error) {
+        if (!error.message.startsWith("GRID Series State response is missing seriesState")) throw error;
+      }
+      const matches = parseScrimSeriesState(state, series, downloads.files);
+      if (!matches.length) {
+        missingState += 1;
+        continue;
+      }
+      for (const match of matches) {
+        byNaturalKey.set(`${match.grid_series_id}:${match.gameNumber}`, match);
+      }
+      updatedGames += matches.length;
+    } catch (error) {
+      if (error instanceof GridNoLicenseError) {
+        noLicenseSeries.set(series.id, {
+          tournamentName: series.teamLabel,
+          httpStatus: error.status,
+          skippedAt: new Date().toISOString(),
+        });
+        for (const [naturalKey, match] of byNaturalKey) {
+          if (String(match.grid_series_id) === series.id) {
+            byNaturalKey.set(naturalKey, { ...match, replayStatus: "NO_LICENSE", replayFile: null });
+          }
+        }
+        skipped += 1;
+        console.warn(`[Skipped - No License] KRX SCRIM series (HTTP ${error.status}).`);
+        continue;
+      }
+      failed += 1;
+      console.error(`[${index + 1}/${candidates.length}] KRX SCRIM series failed (${error.name}).`);
+    }
+  }
+
+  const matches = [...byNaturalKey.values()].sort((left, right) =>
+    String(left.date || "").localeCompare(String(right.date || ""))
+    || String(left.grid_series_id).localeCompare(String(right.grid_series_id))
+    || Number(left.gameNumber) - Number(right.gameNumber),
+  );
+  await writeJsonAtomically(SCRIM_ARCHIVE_PATH, {
+    version: 1,
+    updatedAt: new Date().toISOString(),
+    matches,
+    noLicenseSeries: [...noLicenseSeries.entries()]
+      .map(([seriesId, entry]) => ({ seriesId, ...entry }))
+      .sort((left, right) => left.seriesId.localeCompare(right.seriesId)),
+  });
+  console.log(`KRX SCRIM sync finished: ${updatedGames} game(s) refreshed, ${missingState} waiting for State, ${skipped} no-license, ${failed} failed; ${matches.length} private archive game(s) retained.`);
+  console.log(`Private SCRIM output: ${SCRIM_ARCHIVE_PATH}`);
+  if (failed) process.exitCode = 1;
+}
+
+async function readScrimArchive() {
+  let contents;
+  try {
+    contents = await readFile(SCRIM_ARCHIVE_PATH, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return { version: 1, updatedAt: null, matches: [] };
+    throw error;
+  }
+  const archive = JSON.parse(contents);
+  if (!archive || !Array.isArray(archive.matches)
+    || (archive.noLicenseSeries !== undefined && (
+      !Array.isArray(archive.noLicenseSeries)
+      || archive.noLicenseSeries.some((entry) => (
+        !entry || typeof entry.seriesId !== "string" || !entry.seriesId
+        || ![401, 403].includes(entry.httpStatus)
+      ))
+    ))) {
+    throw new Error("Private SCRIM archive must contain a matches array.");
+  }
+  return archive;
+}
+
 async function reparse(config) {
   const rawSeries = await listRawSeries();
   const noLicenseSeries = await loadNoLicenseSeries();
@@ -323,6 +456,12 @@ async function main() {
     await mkdir(PROCESSED_DIR, { recursive: true });
     await mergeProcessedMatches([]);
     await collectMatches(config, { daily: args.has("--daily") });
+    if (process.env.SCRIM_ENABLED !== "false") {
+      await mkdir(PRIVATE_DIR, { recursive: true });
+      await collectScrimMatches(config, { daily: args.has("--daily") });
+    } else {
+      console.log("\nKRX SCRIM collection disabled by SCRIM_ENABLED=false.");
+    }
   }
 }
 

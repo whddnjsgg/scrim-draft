@@ -408,6 +408,7 @@ kbd { padding: 2px 4px; color: #a1a39b; background: var(--surface-subtle); borde
 .draft-history-sync-status[data-state="success"] { color: var(--accent); }
 .draft-history-sync-status[data-state="error"] { color: var(--red); }
 .draft-history-view-filters { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
+.draft-history-source-filters { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
 .draft-history-filter { min-height: 30px; padding: 0 11px; color: #aeb1a8; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 6px; cursor: pointer; font-size: 9px; font-weight: 600; }
 .draft-history-filter:hover { color: var(--text); border-color: #4a4e42; }
 .draft-history-filter.active { color: #202218; background: var(--accent); border-color: var(--accent); }

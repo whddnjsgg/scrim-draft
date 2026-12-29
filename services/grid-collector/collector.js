@@ -42,6 +42,28 @@ query AllSeries($tournamentIds: [ID!]!, $first: Int!, $after: Cursor) {
 }
 `;
 
+const SCRIM_SERIES_QUERY = `
+query ScrimSeries($titleId: ID!, $teamId: ID!, $first: Int!, $after: Cursor) {
+  allSeries(
+    filter: { titleId: $titleId, teamId: $teamId, type: SCRIM }
+    first: $first
+    after: $after
+    orderBy: StartTimeScheduled
+    orderDirection: DESC
+  ) {
+    edges {
+      node {
+        id
+        type
+        startTimeScheduled
+        teams { baseInfo { id name } }
+      }
+    }
+    pageInfo { endCursor hasNextPage }
+  }
+}
+`;
+
 const TOURNAMENTS_QUERY = `
 query Tournaments($titleIds: [ID!], $first: Int!, $after: String) {
   tournaments(
@@ -366,6 +388,59 @@ export async function fetchSeriesForTournament(tournament, config) {
   return [...collected.values()];
 }
 
+export async function fetchScrimSeriesForTeam(team, scrimConfig, config, { since = 0 } = {}) {
+  const collected = new Map();
+  let cursor = null;
+  let reachedWindowStart = false;
+  for (let pageNumber = 0; pageNumber < 500; pageNumber += 1) {
+    const data = await graphqlRequest(SCRIM_SERIES_QUERY, {
+      titleId: String(scrimConfig.titleId),
+      teamId: String(team.id),
+      first: Math.min(config.pageSize, 50),
+      after: cursor,
+    }, config);
+    const block = data.allSeries;
+    if (!block || !Array.isArray(block.edges) || !block.pageInfo) {
+      throw new Error(`GRID SCRIM response for team ${team.id} is missing edges or pageInfo.`);
+    }
+
+    for (const edge of block.edges) {
+      const item = edge?.node;
+      if (!item || item.id === undefined || String(item.type || "").toUpperCase() !== "SCRIM") continue;
+      const scheduledAt = Date.parse(item.startTimeScheduled || "");
+      if (since && Number.isFinite(scheduledAt) && scheduledAt < since) {
+        reachedWindowStart = true;
+        continue;
+      }
+      const teams = Array.isArray(item.teams)
+        ? item.teams.map((entry) => entry?.baseInfo).filter((entry) => entry?.id !== undefined)
+        : [];
+      if (!teams.some((entry) => String(entry.id) === String(team.id))) continue;
+      collected.set(String(item.id), {
+        id: String(item.id),
+        tournamentId: `scrim-${team.id}`,
+        tournamentName: team.label,
+        type: "SCRIM",
+        titleId: String(scrimConfig.titleId),
+        startTimeScheduled: item.startTimeScheduled || null,
+        teamTier: team.tier,
+        teamLabel: team.label,
+        targetTeamId: String(team.id),
+        teams: teams.map(({ id, name }) => ({ id: String(id), name: String(name || "") })),
+      });
+    }
+
+    if (reachedWindowStart || !block.pageInfo.hasNextPage) break;
+    const nextCursor = block.pageInfo.endCursor;
+    if (typeof nextCursor !== "string" || !nextCursor || nextCursor === cursor) {
+      throw new Error(`GRID returned an invalid SCRIM series cursor for team ${team.id}.`);
+    }
+    cursor = nextCursor;
+    if (pageNumber === 499) throw new Error(`GRID SCRIM pagination exceeded 500 pages for team ${team.id}.`);
+  }
+  return [...collected.values()];
+}
+
 export function classifyGridFile(file) {
   const id = String(file?.id || "").toLowerCase();
   const name = String(file?.fileName || file?.filename || "").toLowerCase();
@@ -521,6 +596,15 @@ export async function collectSeriesFiles(series, config, {
     relevantFiles: relevant.length,
     readyStateFiles: stateFiles.filter((file) => file.status === "ready").length,
     pendingFiles: pendingFiles.length,
+    files: relevant.map(({ id, fileId, fileName, status, kind, gameNumber, seriesId }) => ({
+      id,
+      fileId,
+      fileName,
+      status,
+      kind,
+      gameNumber,
+      seriesId,
+    })),
   };
 }
 

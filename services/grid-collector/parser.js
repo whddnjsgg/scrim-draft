@@ -318,6 +318,138 @@ export function parseSeriesState(rawValue, metadata = {}) {
   return { completed: true, matches };
 }
 
+export function parseScrimSeriesState(rawValue, metadata = {}, files = []) {
+  const states = statesFromValue(rawValue);
+  const gamesById = new Map();
+  for (const state of states) {
+    for (const [index, game] of state.games.entries()) {
+      const key = String(game.sequenceNumber || game.id || index);
+      gamesById.set(key, { game, state, index });
+    }
+  }
+  if (!gamesById.size) {
+    return files
+      .filter((file) => file.kind === "replay" && Number.isInteger(Number(file.gameNumber)) && Number(file.gameNumber) > 0)
+      .map((file) => {
+        const gameNumber = Number(file.gameNumber);
+        const replayReady = String(file.status || "").toLowerCase() === "ready"
+          && file.fileId
+          && /\.rofl$/i.test(String(file.fileName || ""));
+        return {
+          id: `${metadata.id}-${gameNumber}`,
+          seriesId: String(metadata.id),
+          grid_series_id: String(metadata.id),
+          tournamentId: "",
+          tournamentName: metadata.teamLabel,
+          seriesType: "SCRIM",
+          teamTier: metadata.teamTier,
+          gameNumber,
+          date: String(metadata.startTimeScheduled || "").slice(0, 10),
+          patchVersion: "",
+          blueTeamName: "블루 진영 정보 없음",
+          redTeamName: "레드 진영 정보 없음",
+          firstPickSide: null,
+          winnerSide: null,
+          blueWin: null,
+          actions: [],
+          replayStatus: replayReady ? "READY" : "PENDING",
+          replayFile: replayReady ? {
+            fileId: String(file.fileId),
+            fileName: String(file.fileName),
+            seriesId: String(file.seriesId || metadata.id),
+            gameNumber,
+          } : null,
+        };
+      });
+  }
+  return [...gamesById.values()]
+    .sort((left, right) =>
+      (Number(left.game.sequenceNumber) || left.index + 1) - (Number(right.game.sequenceNumber) || right.index + 1),
+    )
+    .flatMap(({ game, state }, index) => {
+      const teams = Array.isArray(game.teams) ? game.teams : [];
+      const blueTeam = teams.find((team) => teamSide(team) === "BLUE");
+      const redTeam = teams.find((team) => teamSide(team) === "RED");
+
+      const gameNumberValue = Number(game.sequenceNumber);
+      const gameNumber = Number.isInteger(gameNumberValue) && gameNumberValue > 0
+        ? gameNumberValue
+        : index + 1;
+      const laneMaps = new Map(teams.map((team) => [String(team.id), playerLaneByChampion(team)]));
+      const actions = (Array.isArray(game.draftActions) ? game.draftActions : [])
+        .filter((action) => ["BAN", "PICK"].includes(String(action?.type || "").toUpperCase()))
+        .map((action) => {
+          const kind = String(action.type).toUpperCase();
+          const side = sideForAction(action, teams);
+          const draftable = action.draftable || action.champion || {};
+          const championName = String(draftable.name || draftable.id || action.champion?.name || "");
+          const sequenceNumber = Number(action.sequenceNumber);
+          const drafterId = action?.drafter?.id ?? action?.drafterId ?? action?.team?.id;
+          const playerLane = side && drafterId !== undefined
+            ? laneMaps.get(String(drafterId))?.get(canonicalChampion(draftable))
+            : null;
+          return {
+            sequenceNumber: Number.isInteger(sequenceNumber) && sequenceNumber > 0 ? sequenceNumber : null,
+            kind,
+            side,
+            team: side,
+            id: String(draftable.id || championName),
+            championId: String(draftable.id || championName),
+            championName,
+            lane: kind === "PICK"
+              ? normalizeLane(action.lane || action.role || action.position) || playerLane || null
+              : null,
+          };
+        })
+        .filter((action) => action.side && action.championName)
+        .sort((left, right) => (left.sequenceNumber || 0) - (right.sequenceNumber || 0));
+      const winner = completedWinner(teams);
+      const winnerSide = teamSide(winner);
+      const replay = files.find((file) =>
+        file.kind === "replay"
+        && String(file.status || "").toLowerCase() === "ready"
+        && Number(file.gameNumber) === gameNumber
+        && file.fileId
+        && /\.rofl$/i.test(String(file.fileName || "")),
+      );
+      const pendingReplay = files.some((file) =>
+        file.kind === "replay"
+        && String(file.status || "").toLowerCase() !== "ready"
+        && Number(file.gameNumber) === gameNumber,
+      );
+      const firstAction = actions.find((action) => action.sequenceNumber === 1);
+      return [{
+        id: `${metadata.id}-${gameNumber}`,
+        seriesId: String(metadata.id),
+        grid_series_id: String(metadata.id),
+        tournamentId: "",
+        tournamentName: metadata.teamLabel,
+        seriesType: "SCRIM",
+        teamTier: metadata.teamTier,
+        gameNumber,
+        date: gameDate(game, state, metadata),
+        patchVersion: valueAsText(
+          game.titleVersion || game.patchVersion || game.patch
+          || state.titleVersion || state.patchVersion || state.patch || "",
+        ),
+        blueTeamName: blueTeam ? teamName(blueTeam) : "블루 진영 정보 없음",
+        redTeamName: redTeam ? teamName(redTeam) : "레드 진영 정보 없음",
+        participantNames: teams.map(teamName).filter(Boolean),
+        firstPickSide: firstAction?.side || null,
+        winnerSide,
+        blueWin: winnerSide ? winnerSide === "BLUE" : null,
+        actions,
+        replayStatus: replay ? "READY" : pendingReplay ? "PENDING" : "MISSING",
+        replayFile: replay ? {
+          fileId: String(replay.fileId),
+          fileName: String(replay.fileName),
+          seriesId: String(replay.seriesId || metadata.id),
+          gameNumber,
+        } : null,
+      }];
+    });
+}
+
 export async function parseSeriesDirectory(seriesDir, metadata, { allowMissingFiles = false } = {}) {
   const details = JSON.parse(await readFile(join(seriesDir, "series.json"), "utf8"));
   const stateFiles = (details.files || []).filter((file) => file.kind === "state" && file.status === "ready");

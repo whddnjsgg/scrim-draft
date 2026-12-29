@@ -6,3 +6,4 @@
 services/grid-collector/.venv/
 data/raw/
 data/state/
+data/private/
